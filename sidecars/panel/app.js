@@ -27,17 +27,31 @@ const TEXTS = {
     repairShortcutsShort: '修复快捷方式',
     kernelInjectionTitle: '内核级前置注入 (可选高级模式)',
     kernelInjectionDesc: '默认使用 100% 零改包 / 零重签纯净启动；开启将修改官方 app.asar 以解锁开机首帧视频。',
-    macSignWarning: '⚠️ macOS 注意：若您此前曾开启过内核注入并执行过 codesign 重签名，仅还原 app.asar.bak 无法恢复 Apple/Google 原厂数字签名；如需恢复原厂签名，请从官方重新下载覆盖 Antigravity.app。',
-    macLauncherModeLabel: 'macOS 启动器模式',
-    macModeIsolate: '无感接管系统入口 (推荐)',
-    macModeKeep: '保留原位，独立启动器 (Antigravity Skin)',
+    macSignWarning: '⚠️ macOS 注意：一旦开启内核级前置注入，将修改 app.asar 并执行 ad-hoc 重签名，破坏 Apple/Google 原厂数字签名，且不保证账号安全；仅还原 app.asar.bak 无法恢复原厂签名，唯有卸载并从官方重新下载安装 Antigravity.app 才能恢复。',
+    clientSignatureLabel: '客户端签名',
+    recheckSignature: '检测签名',
+    checkingSignature: '检测中…',
+    sigOfficialValid: '官方原厂签名',
+    sigOfficialInvalid: '原厂签名受损',
+    sigAdhocValid: '本地重签 (ad-hoc)',
+    sigAdhocInvalid: '签名校验失效',
+    sigNotFound: '未找到本体',
+    sigUnknown: '待检测',
+    macLauncherModeLabel: 'macOS 启动模式',
+    macModeAgent: '无感守护原版入口 (推荐·单图标)',
+    macModeKeep: '保留独立启动器 (Antigravity Skin)',
+    pinDockLabel: '程序坞快捷入口',
+    pinDockBtn: '一键固定到程序坞',
+    pinningDock: '固定中…',
+    pinDockDone: '已将 Antigravity 固定到程序坞 (Dock)！',
+    pinDockFail: '固定失败：',
     cancelAction: '取消',
     confirmAction: '确认执行',
     confirmEnableKernel: '确认开启「内核级前置注入」吗？插件将备份官方 app.asar 并注入前置开屏与调试参数，随后自动重启 Antigravity 生效。',
-    confirmEnableKernelMac: '确认在 macOS 开启「内核级前置注入」吗？开启将修改官方 app.asar 并执行 ad-hoc 重签名（破坏官方原版签名），随后重启生效；若已启用「隔离无感启动」，注入位置位于隔离区备份中。',
-    confirmDisableKernel: '确认关闭内核注入并切回「100% 零改包纯净启动」吗？插件将从 app.asar.bak 恢复官方原版文件、注销开机自愈并补齐快捷方式参数，随后重启生效。',
-    confirmMacModeIsolate: '确认切换为「无感接管系统入口」吗？将把官方 /Applications/Antigravity.app 无损移至安全隔离区并生成同名轻量化启动器。',
-    confirmMacModeKeep: '确认切换为「保留官方原位」吗？官方应用将归位至 /Applications/Antigravity.app，插件改为创建独立入口 ~/Applications/Antigravity Skin.app。',
+    confirmEnableKernelMac: '确认在 macOS 开启「内核级前置注入」吗？开启将修改官方 app.asar 并执行 ad-hoc 重签名（破坏官方原版签名），随后重启生效。',
+    confirmDisableKernel: '确认关闭内核注入并切回「100% 零改包纯净启动」吗？插件将从 app.asar.bak 恢复官方原版文件并配置无感启动，随后重启生效。',
+    confirmMacModeAgent: '确认切换为「无感守护原版入口」吗？将保持官方 /Applications/Antigravity.app 原位完整（Dock 仅保留单图标），并通过轻量后台守护接管开机加载与调试参数。',
+    confirmMacModeKeep: '确认切换为「独立启动器」吗？将停用后台守护，并生成独立入口 ~/Applications/Antigravity Skin.app。',
     generalTitle: '界面与交互',
     syncHint: '与「外观」菜单同步',
     chineseLoc: '界面汉化 (中文)',
@@ -175,17 +189,31 @@ const TEXTS = {
     repairShortcutsShort: 'Repair Shortcuts',
     kernelInjectionTitle: 'Kernel Boot Injection (Optional)',
     kernelInjectionDesc: '100% Zero-Patch / Zero Re-signing launch by default; enabling modifies official app.asar for first-frame boot videos.',
-    macSignWarning: '⚠️ macOS Notice: If kernel injection previously re-signed the app via codesign, restoring app.asar.bak alone cannot restore the original Apple/Google signature; reinstall official Antigravity.app to restore factory signing.',
-    macLauncherModeLabel: 'macOS Launcher Mode',
-    macModeIsolate: 'Isolate & Replace /Applications Entry (Recommended)',
-    macModeKeep: 'Keep Official App, Use Separate Launcher',
+    macSignWarning: '⚠️ macOS Notice: Enabling kernel injection modifies app.asar and performs ad-hoc re-signing, breaking the official Apple/Google signature with no guarantee of account safety. Restoring app.asar.bak alone cannot restore factory signing—you must uninstall and reinstall official Antigravity.app.',
+    clientSignatureLabel: 'App Signature',
+    recheckSignature: 'Verify',
+    checkingSignature: 'Checking…',
+    sigOfficialValid: 'Official Signed',
+    sigOfficialInvalid: 'Signature Tampered',
+    sigAdhocValid: 'Ad-hoc Signed',
+    sigAdhocInvalid: 'Signature Invalid',
+    sigNotFound: 'App Not Found',
+    sigUnknown: 'Unknown',
+    macLauncherModeLabel: 'macOS Launch Mode',
+    macModeAgent: 'Seamless Native Guardian (Single Dock Icon)',
+    macModeKeep: 'Separate Launcher (Antigravity Skin)',
+    pinDockLabel: 'Dock Shortcut',
+    pinDockBtn: 'Pin to Dock',
+    pinningDock: 'Pinning…',
+    pinDockDone: 'Antigravity pinned to Dock!',
+    pinDockFail: 'Pin failed: ',
     cancelAction: 'Cancel',
     confirmAction: 'Confirm',
     confirmEnableKernel: 'Enable Kernel Boot Injection? Official app.asar will be backed up and patched, then Antigravity will restart.',
     confirmEnableKernelMac: 'Enable Kernel Boot Injection on macOS? Official app.asar will be modified and ad-hoc re-signed (breaking official signature), then Antigravity will restart.',
     confirmDisableKernel: 'Disable Kernel Injection and return to 100% Zero-Patch mode? Official app.asar.bak will be restored and shortcuts repaired before restart.',
-    confirmMacModeIsolate: 'Switch to Isolate mode? Moves official /Applications/Antigravity.app into safe storage and installs a lightweight launcher.',
-    confirmMacModeKeep: 'Switch to Keep Original mode? Restores /Applications/Antigravity.app and creates ~/Applications/Antigravity Skin.app instead.',
+    confirmMacModeAgent: 'Switch to Native Guardian mode? Keeps /Applications/Antigravity.app official and in-place (single Dock icon) with a lightweight LaunchAgent for boot splash & CDP.',
+    confirmMacModeKeep: 'Switch to Separate Launcher mode? Unloads background LaunchAgent and creates ~/Applications/Antigravity Skin.app instead.',
     generalTitle: 'UI & Interaction',
     syncHint: 'Synced with Appearance',
     chineseLoc: 'Chinese Localization',
@@ -418,7 +446,7 @@ function renderPatchStatus(patch, pluginVersion) {
   const info = patch || latestPatchStatus || {};
   const state = info?.state || 'unknown';
   const kernelOn = typeof info?.kernelInjection === 'boolean' ? info.kernelInjection : (config?.features?.kernelInjection === true);
-  const macMode = info?.macLauncherMode === 'keep_original' || config?.features?.macLauncherMode === 'keep_original' ? 'keep_original' : 'isolate';
+  const macMode = info?.macLauncherMode === 'keep_original' || config?.features?.macLauncherMode === 'keep_original' ? 'keep_original' : 'agent';
   const platform = info?.platform;
 
   const pill = $('patch-state-pill');
@@ -477,8 +505,66 @@ function renderPatchStatus(patch, pluginVersion) {
   const macWarn = $('mac-sign-warning');
   if (macWarn && platform !== undefined) macWarn.hidden = platform !== 'darwin';
 
+  const sigRow = $('mac-signature-row');
+  const sigPill = $('mac-signature-pill');
+  const sigDetail = $('mac-signature-detail');
+  const sig = info?.clientSignature;
+  const showSig = platform === 'darwin' && (!sig || sig.supported !== false);
+  if (sigRow) sigRow.hidden = !showSig;
+  if (sigDetail) sigDetail.hidden = !showSig;
+  if (showSig && sigPill) {
+    const sigStatus = sig?.status || 'unknown';
+    const isEn = lang === 'en';
+    const isSigOk = sigStatus === 'official_valid';
+    const isSigWarn = sigStatus === 'official_invalid' || sigStatus === 'adhoc_valid' || sigStatus === 'adhoc_invalid' || sigStatus === 'unsigned';
+    sigPill.className = 'status-pill ' + (isSigOk ? 'ok' : isSigWarn ? 'warn' : '');
+    const pillTextMap = {
+      official_valid: t('sigOfficialValid'),
+      official_invalid: t('sigOfficialInvalid'),
+      adhoc_valid: t('sigAdhocValid'),
+      adhoc_invalid: t('sigAdhocInvalid'),
+      not_found: t('sigNotFound'),
+      unsigned: t('sigAdhocInvalid')
+    };
+    sigPill.textContent = pillTextMap[sigStatus] || t('sigUnknown');
+
+    if (sigDetail) {
+      let detail = '';
+      if (sigStatus === 'official_valid') {
+        const signerPart = sig?.signer || 'Google LLC';
+        const teamPart = sig?.teamId ? ` (${sig.teamId})` : '';
+        const notarizedPart = sig?.notarized ? (isEn ? ' · Notarized' : ' · 已公证') : '';
+        detail = `${signerPart}${teamPart}${notarizedPart}${isEn ? ' · Verified' : ' · 校验通过'}`;
+      } else if (sigStatus === 'adhoc_valid') {
+        detail = isEn
+          ? 'Non-official ad-hoc signature · Currently passes local verification'
+          : '非官方原厂签名（ad-hoc 重签）· 当前本地校验通过';
+      } else if (sigStatus === 'adhoc_invalid') {
+        detail = isEn
+          ? 'Ad-hoc signature seal invalid (app.asar modified); reinstall official app to restore factory signing'
+          : '本地重签封签已失效（app.asar 与签名不一致），建议用官方包覆盖恢复原厂签名';
+      } else if (sigStatus === 'official_invalid') {
+        detail = isEn
+          ? 'Official signature verification failed (bundle resources modified)'
+          : '官方签名校验未通过（包内文件已被修改）';
+      } else if (sigStatus === 'not_found') {
+        detail = isEn ? 'Antigravity.app bundle not located' : '未定位到 Antigravity.app 本体';
+      } else {
+        detail = isEn ? 'Click Verify to inspect code signature' : '点击「检测签名」检查客户端数字签名状态';
+      }
+      if (sig?.launcherPath && sig?.launcherVerifyOk === false) {
+        detail += isEn ? ' · Launcher signature invalid' : ' · 启动器签名异常';
+      }
+      sigDetail.textContent = detail;
+      sigDetail.className = 'signature-detail-line' + (isSigOk ? ' ok' : isSigWarn ? ' warn' : '');
+    }
+  }
+
   const macRow = $('mac-launcher-mode-row');
   if (macRow && platform !== undefined) macRow.hidden = !(platform === 'darwin' && !kernelOn);
+
+  const dockRow = $('mac-dock-pin-row');
+  if (dockRow && platform !== undefined) dockRow.hidden = !(platform === 'darwin' && !kernelOn);
 
   if (!pendingModeConfirm) {
     const kChk = $('cfg-kernelInjection');
@@ -898,7 +984,7 @@ async function refreshAll(silent = false) {
   if (!silent) btn?.setAttribute('aria-busy', 'true');
   try {
     const [value, assetData] = await Promise.all([
-      apiJson('/api/skin-state'),
+      apiJson(silent ? '/api/skin-state' : '/api/skin-state?force=1'),
       silent ? Promise.resolve(assets) : apiJson('/api/skin-assets').catch(() => assets)
     ]);
     if (silent && (saveTimer || propSaveTimer || Date.now() - lastLocalSaveAt < 1400)) return;
@@ -935,11 +1021,13 @@ async function triggerRepair(btn, explicitAction) {
   if (fb) { fb.hidden = false; fb.textContent = ''; }
   try {
     if (action === 'shortcuts') {
-      await apiJson('/api/shortcuts-repair', 'POST');
-      if (fb) fb.textContent = t('shortcutsRepairDone');
-      btn.disabled = false;
-      btn.textContent = orig;
-      refreshAll(false).catch(() => {});
+      const res = await apiJson('/api/shortcuts-repair', 'POST');
+      if (fb) fb.textContent = res?.relaunching ? t('repairDone') : t('shortcutsRepairDone');
+      if (!res?.relaunching) {
+        btn.disabled = false;
+        btn.textContent = orig;
+        refreshAll(false).catch(() => {});
+      }
     } else if (action === 'restore') {
       await apiJson('/api/patch-restore', 'POST');
       if (fb) fb.textContent = t('restoreDone');
@@ -986,10 +1074,10 @@ async function executeModeConfirm() {
       await apiJson('/api/patch-restore', 'POST');
       if (fb) fb.textContent = t('restoreDone');
     } else if (req.kind === 'mac_launcher_mode') {
-      await apiJson('/api/mac-launcher-mode', 'POST', { mode: req.value });
+      const modeRes = await apiJson('/api/mac-launcher-mode', 'POST', { mode: req.value });
       config.features = config.features || {};
-      config.features.macLauncherMode = req.value;
-      if (fb) fb.textContent = t('modeSwitchDone');
+      config.features.macLauncherMode = modeRes?.macLauncherMode || req.value;
+      if (fb) fb.textContent = modeRes?.relaunching ? t('repairDone') : t('modeSwitchDone');
       await refreshAll(false).catch(() => {});
     }
     pendingModeConfirm = null;
@@ -1310,6 +1398,21 @@ function closeLibModal() {
 
 function bindEvents() {
   $('refresh-button')?.addEventListener('click', () => refreshAll(false));
+  $('recheck-signature-btn')?.addEventListener('click', async () => {
+    const btn = $('recheck-signature-btn');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = t('checkingSignature');
+    }
+    try {
+      await refreshAll(false);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = t('recheckSignature');
+      }
+    }
+  });
   $('patch-repair-btn')?.addEventListener('click', () => triggerRepair($('patch-repair-btn'), $('patch-repair-banner')?.dataset?.action));
   $('force-repair-btn')?.addEventListener('click', () => triggerRepair($('force-repair-btn'), $('force-repair-btn')?.dataset?.action));
 
@@ -1336,16 +1439,31 @@ function bindEvents() {
   });
 
   $('cfg-macLauncherMode')?.addEventListener('change', e => {
-    const nextMode = e.target.value === 'keep_original' ? 'keep_original' : 'isolate';
+    const nextMode = e.target.value === 'keep_original' ? 'keep_original' : 'agent';
     const prevMode = latestPatchStatus?.macLauncherMode === 'keep_original' || config?.features?.macLauncherMode === 'keep_original'
       ? 'keep_original'
-      : 'isolate';
+      : 'agent';
     if (nextMode === prevMode) return;
     showModeConfirm({
       kind: 'mac_launcher_mode',
       value: nextMode,
-      message: nextMode === 'keep_original' ? t('confirmMacModeKeep') : t('confirmMacModeIsolate')
+      message: nextMode === 'keep_original' ? t('confirmMacModeKeep') : t('confirmMacModeAgent')
     });
+  });
+
+  $('pin-dock-btn')?.addEventListener('click', async () => {
+    const btn = $('pin-dock-btn');
+    const fb = $('repair-feedback');
+    if (btn) { btn.disabled = true; btn.textContent = t('pinningDock'); }
+    if (fb) { fb.hidden = false; fb.textContent = ''; }
+    try {
+      await apiJson('/api/mac-pin-dock', 'POST');
+      if (fb) fb.textContent = t('pinDockDone');
+    } catch (err) {
+      if (fb) fb.textContent = `${t('pinDockFail')}${err.message}`;
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = t('pinDockBtn'); }
+    }
   });
 
   $('kernel-confirm-ok')?.addEventListener('click', () => executeModeConfirm());

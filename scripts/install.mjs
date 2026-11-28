@@ -10,7 +10,10 @@ import {
   detectAsarPatchState,
   patchWindowsShortcuts,
   setupMacZeroPatchLauncher,
+  ensureMacDockPinnedOnFirstInstall,
   resolveMacLaunchTarget,
+  normalizeMacLauncherMode,
+  spawnDetachedMacLauncherWorker,
   writeJsonAtomic,
   readJsonSafe,
   runPowerShellScript
@@ -24,6 +27,94 @@ const home = os.homedir();
 const pluginsDir = path.join(home, '.gemini', 'config', 'plugins');
 const targetPluginDir = path.join(pluginsDir, 'antigravity-skin');
 const configFile = path.join(home, '.gemini', 'config', 'config.json');
+
+const IS_DETACHED_MAC_LAUNCHER = process.argv.includes('--detached-mac-launcher');
+
+function parseCliArgValue(prefix) {
+  const hit = process.argv.find(a => a.startsWith(prefix));
+  return hit ? hit.slice(prefix.length) : '';
+}
+
+async function runDetachedMacLauncherWorker() {
+  if (process.platform !== 'darwin') return;
+  const delayRaw = parseInt(parseCliArgValue('--delay-ms='), 10);
+  const delayMs = Number.isFinite(delayRaw) && delayRaw > 0 ? Math.min(delayRaw, 10000) : 1500;
+  const modeArg = parseCliArgValue('--mode=');
+  const mode = normalizeMacLauncherMode(modeArg);
+  const logFile = path.join(os.tmpdir(), 'antigravity-skin-mac-launcher.log');
+  const log = (msg) => {
+    try { fs.appendFileSync(logFile, `[${new Date().toISOString()}] ${msg}\n`, 'utf8'); } catch (_) {}
+  };
+
+  log(`detached mac launcher worker started (mode=${mode}, delayMs=${delayMs})`);
+  await new Promise(resolve => setTimeout(resolve, delayMs));
+
+  const isAppAlive = () => {
+    try {
+      const out = execSync('pgrep -f "/[A]ntigravity\\.app/Contents/"', { encoding: 'utf8' });
+      return !!(out && out.trim());
+    } catch (_) {
+      return false;
+    }
+  };
+
+  if (isAppAlive()) {
+    log('quitting running Antigravity.app...');
+    try { execSync('osascript -e \'tell application id "com.google.antigravity" to quit\'', { stdio: 'ignore' }); } catch (_) {}
+    const start = Date.now();
+    while (Date.now() - start < 5000) {
+      if (!isAppAlive()) break;
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    if (isAppAlive()) {
+      log('graceful quit timed out, sending pkill...');
+      try { execSync('pkill -f "/[A]ntigravity\\.app/Contents/"', { stdio: 'ignore' }); } catch (_) {}
+      const pkillStart = Date.now();
+      while (Date.now() - pkillStart < 2500) {
+        if (!isAppAlive()) break;
+        await new Promise(resolve => setTimeout(resolve, 200));
+      }
+    }
+  }
+
+  let macRes = { ok: false, reason: 'not_executed' };
+  try {
+    macRes = setupMacZeroPatchLauncher({ mode, isInsideHost: false });
+    log(`setupMacZeroPatchLauncher result: ${JSON.stringify(macRes)}`);
+    if (macRes.ok) {
+      const dockRes = ensureMacDockPinnedOnFirstInstall({ mode: macRes.mode || mode, home });
+      log(`ensureMacDockPinnedOnFirstInstall result: ${JSON.stringify(dockRes)}`);
+    }
+  } catch (e) {
+    log(`setupMacZeroPatchLauncher error: ${e.message}`);
+  }
+
+  try {
+    const launch = resolveMacLaunchTarget();
+    const argSuffix = launch.isLauncher ? '' : ' --args --remote-debugging-port=0';
+    if (launch.target.startsWith('/') || launch.target.includes('.app')) {
+      execSync(`open -a "${launch.target}"${argSuffix}`, { stdio: 'ignore' });
+    } else {
+      execSync(`open -b "${launch.target}"${argSuffix}`, { stdio: 'ignore' });
+    }
+    log(`relaunched Antigravity via ${launch.target}`);
+  } catch (e) {
+    log(`relaunch error: ${e.message}`);
+    if (macRes?.realAppPath && fs.existsSync(macRes.realAppPath)) {
+      try {
+        execSync(`open -a "${macRes.realAppPath}" --args --remote-debugging-port=0`, { stdio: 'ignore' });
+        log(`fallback relaunched Antigravity via ${macRes.realAppPath}`);
+      } catch (e2) {
+        log(`fallback relaunch error: ${e2.message}`);
+      }
+    }
+  }
+}
+
+if (IS_DETACHED_MAC_LAUNCHER) {
+  await runDetachedMacLauncherWorker();
+  process.exit(0);
+}
 
 console.log('==================================================');
 console.log('  正在安装与优化 Antigravity 主题与皮肤插件...');
@@ -238,15 +329,16 @@ if (WITH_KERNEL_INJECTION && pluginFeatureCfg.features.kernelInjection !== true)
     console.log('  [i] 检测到旧版内置内核补丁，已自动平滑继承可选内核注入状态 (kernelInjection = true)。');
   }
 }
-if (pluginFeatureCfg.features.macLauncherMode !== 'keep_original' && pluginFeatureCfg.features.macLauncherMode !== 'isolate') {
-  pluginFeatureCfg.features.macLauncherMode = 'isolate';
+const normalizedMacMode = normalizeMacLauncherMode(pluginFeatureCfg.features.macLauncherMode);
+if (pluginFeatureCfg.features.macLauncherMode !== normalizedMacMode) {
+  pluginFeatureCfg.features.macLauncherMode = normalizedMacMode;
   featureCfgChanged = true;
 }
 if (featureCfgChanged) {
   writeJsonAtomic(targetUserConfigFile, pluginFeatureCfg);
 }
 const effectiveKernelInjection = pluginFeatureCfg.features.kernelInjection === true;
-const effectiveMacLauncherMode = pluginFeatureCfg.features.macLauncherMode === 'keep_original' ? 'keep_original' : 'isolate';
+const effectiveMacLauncherMode = normalizedMacMode;
 
 // 验证
 if (!fs.existsSync(path.join(targetPluginDir, 'plugin.json'))) {
@@ -410,8 +502,30 @@ if (effectiveKernelInjection) {
     });
     if (macRes.ok) {
       console.log(`  [√] macOS 启动器已就绪: ${macRes.launcherPath || 'Antigravity.app'}`);
-    } else if (macRes.reason === 'host-running-skip-isolate') {
-      console.log('  💡 检测到运行于 Antigravity 宿主会话中，跳过在线迁移 /Applications/Antigravity.app（下次关闭后重启或手动部署脚本可执行隔离），CLI 入口已就绪。');
+      const dockRes = ensureMacDockPinnedOnFirstInstall({ mode: macRes.mode || effectiveMacLauncherMode, home });
+      if (dockRes.ok && !dockRes.alreadyPinnedOnce) {
+        console.log('  [√] 首次安装已自动将启动器固定到程序坞 (Dock)。');
+      }
+    } else if (macRes.deferred === 'inside_host' || macRes.reason === 'host-running-skip-isolate') {
+      const skipRelaunch = process.env.SKIP_RELAUNCH === '1' || process.argv.includes('--no-restart');
+      const deployedInstallScript = path.join(targetPluginDir, 'scripts', 'install.mjs');
+      const workerScript = fs.existsSync(deployedInstallScript) ? deployedInstallScript : __filename;
+      if (skipRelaunch) {
+        console.log('  💡 检测到运行于 Antigravity 宿主会话中，已跳过在线迁移 /Applications/Antigravity.app（下次从外部终端运行 install.sh 可自动归位）。');
+      } else {
+        try {
+          const spawnRes = spawnDetachedMacLauncherWorker({
+            mode: effectiveMacLauncherMode,
+            pluginRoot: fs.existsSync(deployedInstallScript) ? targetPluginDir : PROJECT_ROOT,
+            delayMs: 3000
+          });
+          if (!spawnRes.ok) throw new Error(spawnRes.reason || 'spawn_failed');
+          console.log('  🚀 检测到当前运行于 Antigravity 宿主会话中，已派生独立后台迁移进程：');
+          console.log('     将在约 3 秒后自动关闭客户端、归位官方 /Applications/Antigravity.app 并启动单图标无感守护，随后自动重新拉起！');
+        } catch (spawnErr) {
+          console.log(`  ⚠️ 无法派生后台迁移进程 (${spawnErr.message})，已回退至命令行包装 ~/.local/bin/antigravity。`);
+        }
+      }
     } else {
       console.log(`  ⚠️ macOS 启动器构建未能完成 (${macRes.reason || macRes.error || 'unknown'})，已回退至命令行包装 ~/.local/bin/antigravity。`);
     }

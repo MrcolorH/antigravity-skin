@@ -2,7 +2,7 @@
   "enabled": true,
   "features": {
     "kernelInjection": false,
-    "macLauncherMode": "isolate",
+    "macLauncherMode": "agent",
     "bootAnimation": false,
     "bootAnimationConfig": {
       "type": "video",

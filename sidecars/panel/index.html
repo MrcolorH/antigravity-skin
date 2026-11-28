@@ -68,18 +68,30 @@
           </div>
         </div>
         <div class="update-status-line" id="update-status-line" hidden></div>
+        <div class="signature-row" id="mac-signature-row" hidden>
+          <div class="signature-meta">
+            <span class="update-ver-label" data-t="clientSignatureLabel">客户端签名</span>
+            <span class="status-pill" id="mac-signature-pill">检测中…</span>
+          </div>
+          <button type="button" id="recheck-signature-btn" class="btn btn-xs" data-t="recheckSignature">检测签名</button>
+        </div>
+        <div class="signature-detail-line" id="mac-signature-detail" hidden></div>
         <div class="sub-block zero-patch-block" id="advanced-mode-block">
           <label class="toggle-row">
             <span><strong data-t="kernelInjectionTitle">内核级前置注入 (可选高级模式)</strong><small data-t="kernelInjectionDesc">默认使用 100% 零改包 / 零重签纯净启动；开启将修改官方 app.asar 以解锁开机首帧视频。</small></span>
             <input type="checkbox" id="cfg-kernelInjection">
           </label>
-          <div class="mode-warn-text" id="mac-sign-warning" hidden data-t="macSignWarning">⚠️ macOS 注意：开启内核注入将修改 app.asar 并执行 ad-hoc 重签名；若曾开启过此项，仅还原 app.asar.bak 无法恢复 Apple/Google 原厂数字签名，如需恢复原厂签名请从官方重新下载覆盖 Antigravity.app。</div>
+          <div class="mode-warn-text" id="mac-sign-warning" hidden data-t="macSignWarning">⚠️ macOS 注意：一旦开启内核级前置注入，将修改 app.asar 并执行 ad-hoc 重签名，破坏 Apple/Google 原厂数字签名，且不保证账号安全；仅还原 app.asar.bak 无法恢复原厂签名，唯有卸载并从官方重新下载安装 Antigravity.app 才能恢复。</div>
           <div class="field-row" id="mac-launcher-mode-row" hidden>
-            <label for="cfg-macLauncherMode" data-t="macLauncherModeLabel">macOS 启动器模式</label>
+            <label for="cfg-macLauncherMode" data-t="macLauncherModeLabel">macOS 启动模式</label>
             <select id="cfg-macLauncherMode">
-              <option value="isolate" data-t="macModeIsolate">无感接管系统入口 (推荐)</option>
-              <option value="keep_original" data-t="macModeKeep">保留原位，独立启动器 (Antigravity Skin)</option>
+              <option value="agent" data-t="macModeAgent">无感守护原版入口 (推荐·单图标)</option>
+              <option value="keep_original" data-t="macModeKeep">保留独立启动器 (Antigravity Skin)</option>
             </select>
+          </div>
+          <div class="field-row" id="mac-dock-pin-row" hidden>
+            <label data-t="pinDockLabel">程序坞快捷入口</label>
+            <button type="button" id="pin-dock-btn" class="btn btn-xs" data-t="pinDockBtn">一键固定到程序坞</button>
           </div>
           <div class="confirm-inline-box" id="kernel-confirm-box" hidden>
             <div class="confirm-inline-text" id="kernel-confirm-text"></div>

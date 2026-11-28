@@ -801,7 +801,11 @@ export function initWallpaper(options = {}) {
     try {
       booted = typeof sessionStorage !== 'undefined' && !!sessionStorage.getItem('__agy_booted__');
     } catch (_) {}
-    return isHostActive || !!window.__agyBootPlaying || (!booted && !!(window.__AG_SKIN_CONFIG__?.features?.bootAnimation));
+    let masterHandled = false;
+    try {
+      masterHandled = !!window.__agyMasterBootHandled;
+    } catch (_) {}
+    return isHostActive || !!window.__agyBootPlaying || (!booted && !masterHandled && !!(window.__AG_SKIN_CONFIG__?.features?.bootAnimation));
   }
   const isBootActive = shouldDeferWallpaperForBoot;
 

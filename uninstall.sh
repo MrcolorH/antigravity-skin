@@ -21,10 +21,18 @@ CONFIG_FILE="$HOME/.gemini/config/config.json"
 echo "[1/3] 恢复官方纯净安装入口与原版备份..."
 if [ "$(uname -s)" = "Darwin" ]; then
     ISOLATED_APP="$HOME/Library/Application Support/AntigravitySkin.noindex/Antigravity.app"
+    AGENT_APP="$HOME/Library/Application Support/AntigravitySkin.noindex/AntigravitySkinAgent.app"
+    AGENT_PLIST="$HOME/Library/LaunchAgents/com.antigravity-skin.agent.plist"
     SYSTEM_APP="/Applications/Antigravity.app"
     USER_APP="$HOME/Applications/Antigravity.app"
     KEEP_LAUNCHER="$HOME/Applications/Antigravity Skin.app"
     LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+
+    launchctl bootout "gui/$(id -u)/com.antigravity-skin.agent" >/dev/null 2>&1 || true
+    launchctl unload -w "$AGENT_PLIST" >/dev/null 2>&1 || true
+    rm -f "$AGENT_PLIST" 2>/dev/null || true
+    pkill -f "AntigravitySkinAgent\.app/Contents/" 2>/dev/null || true
+    rm -rf "$AGENT_APP" 2>/dev/null || true
 
     # 若历史版本打过可选内核补丁，先在后台原位置恢复 app.asar.bak（不拉起客户端）
     for res_dir in "$ISOLATED_APP/Contents/Resources" "$SYSTEM_APP/Contents/Resources" "$USER_APP/Contents/Resources"; do

@@ -176,9 +176,10 @@ if not isinstance(ki, bool):
     changed = True
 
 mode = features.get('macLauncherMode')
-if mode not in ('isolate', 'keep_original'):
-    features['macLauncherMode'] = 'isolate'
-    mode = 'isolate'
+if mode != 'keep_original':
+    mode = 'agent'
+if features.get('macLauncherMode') != mode:
+    features['macLauncherMode'] = mode
     changed = True
 
 if changed:
@@ -188,7 +189,7 @@ if changed:
     os.replace(tmp, cfg_path)
 
 print(('1' if ki else '0') + '|' + mode)
-" 2>/dev/null || echo "0|isolate")
+" 2>/dev/null || echo "0|agent")
 KERNEL_INJECTION="${FEATURE_INFO%%|*}"
 MAC_LAUNCHER_MODE="${FEATURE_INFO##*|}"
 
@@ -227,6 +228,8 @@ if [ "$KERNEL_INJECTION" = "1" ]; then
 elif [ "$(uname -s)" = "Darwin" ]; then
     echo "[4/4] 正在配置 macOS 100% 零改包 / 零重签无感启动器 (模式: $MAC_LAUNCHER_MODE)..."
     ISOLATED_APP="$HOME/Library/Application Support/AntigravitySkin.noindex/Antigravity.app"
+    AGENT_APP="$HOME/Library/Application Support/AntigravitySkin.noindex/AntigravitySkinAgent.app"
+    AGENT_PLIST="$HOME/Library/LaunchAgents/com.antigravity-skin.agent.plist"
     SYSTEM_APP="/Applications/Antigravity.app"
     USER_APP="$HOME/Applications/Antigravity.app"
     KEEP_LAUNCHER="$HOME/Applications/Antigravity Skin.app"
@@ -238,100 +241,109 @@ elif [ "$(uname -s)" = "Darwin" ]; then
         SYSTEM_IS_LAUNCHER=1
     fi
 
-    # 处理手动拖拽 dmg 覆盖场景：若 /Applications/Antigravity.app 是新版本原版应用且隔离区有旧版，刷新隔离区
-    if [ "$SYSTEM_IS_LAUNCHER" -eq 0 ] && [ -d "$SYSTEM_APP" ] && [ -d "$ISOLATED_APP" ] && [ "$IS_INSIDE_HOST" -eq 0 ] && [ "$MAC_LAUNCHER_MODE" = "isolate" ]; then
-        rm -rf "$ISOLATED_APP" 2>/dev/null || true
-    fi
-
-    if [ "$MAC_LAUNCHER_MODE" = "isolate" ]; then
-        if [ "$SYSTEM_IS_LAUNCHER" -eq 0 ] && [ -d "$SYSTEM_APP" ]; then
-            if [ "$IS_INSIDE_HOST" -eq 0 ]; then
-                mv "$SYSTEM_APP" "$ISOLATED_APP"
-                if [ -x "$LSREGISTER" ]; then
-                    "$LSREGISTER" -u "$ISOLATED_APP" >/dev/null 2>&1 || true
-                fi
-            else
-                echo "  💡 检测到正运行于 Antigravity 宿主终端，跳过在线迁移原版目录，仅更新外围包装。"
-            fi
-        fi
-        REAL_APP=""
-        for cand in "$ISOLATED_APP" "$USER_APP" "$SYSTEM_APP"; do
-            if [ -d "$cand" ] && [ -f "$cand/Contents/Info.plist" ] && ! grep -q "com.antigravity-skin.launcher" "$cand/Contents/Info.plist" 2>/dev/null; then
-                REAL_APP="$cand"
-                break
-            fi
-        done
-        if [ -n "$REAL_APP" ] && command -v osacompile >/dev/null 2>&1 && { [ ! -d "$SYSTEM_APP" ] || grep -q "com.antigravity-skin.launcher" "$SYSTEM_APP/Contents/Info.plist" 2>/dev/null; }; then
-            LAUNCHER_TMP=$(mktemp -d)
-            cat > "$LAUNCHER_TMP/launcher.applescript" <<EOF
-on run
-	set appPath to "$REAL_APP"
-	do shell script "/usr/bin/open -a " & quoted form of appPath & " --args --remote-debugging-port=0"
-end run
-
-on open droppedItems
-	set appPath to "$REAL_APP"
-	set argList to ""
-	repeat with itemRef in droppedItems
-		set argList to argList & " " & quoted form of (POSIX path of itemRef)
-	end repeat
-	do shell script "/usr/bin/open -a " & quoted form of appPath & argList & " --args --remote-debugging-port=0"
-end open
-
-on open location targetUrl
-	set appPath to "$REAL_APP"
-	do shell script "/usr/bin/open -a " & quoted form of appPath & " " & quoted form of targetUrl & " --args --remote-debugging-port=0"
-end open location
-EOF
+    # 归位旧版隔离目录里的原版 Antigravity.app（保持单 Dock 图标与原厂签名）
+    if [ -d "$ISOLATED_APP" ] && [ "$IS_INSIDE_HOST" -eq 0 ]; then
+        if [ "$SYSTEM_IS_LAUNCHER" -eq 1 ]; then
             rm -rf "$SYSTEM_APP" 2>/dev/null || true
-            osacompile -o "$SYSTEM_APP" "$LAUNCHER_TMP/launcher.applescript" 2>/dev/null || true
-            rm -rf "$LAUNCHER_TMP"
-            python3 -c "
-import plistlib, shutil, os
-
-launcher = '$SYSTEM_APP'
-real_app = '$REAL_APP'
-lp = os.path.join(launcher, 'Contents/Info.plist')
-rp = os.path.join(real_app, 'Contents/Info.plist')
-if os.path.exists(lp) and os.path.exists(rp):
-    with open(lp, 'rb') as f:
-        ldata = plistlib.load(f)
-    with open(rp, 'rb') as f:
-        rdata = plistlib.load(f)
-    ldata['CFBundleIdentifier'] = 'com.antigravity-skin.launcher'
-    ldata['CFBundleName'] = 'Antigravity'
-    ldata['CFBundleDisplayName'] = 'Antigravity'
-    ldata['LSUIElement'] = True
-    ldata['LSBackgroundOnly'] = False
-    for k in ('CFBundleIconFile', 'CFBundleDocumentTypes', 'CFBundleURLTypes'):
-        if k in rdata:
-            ldata[k] = rdata[k]
-    icon_name = rdata.get('CFBundleIconFile')
-    if icon_name:
-        if not icon_name.endswith('.icns'):
-            icon_name += '.icns'
-        src_icns = os.path.join(real_app, 'Contents/Resources', icon_name)
-        if os.path.exists(src_icns):
-            os.makedirs(os.path.join(launcher, 'Contents/Resources'), exist_ok=True)
-            shutil.copy2(src_icns, os.path.join(launcher, 'Contents/Resources', icon_name))
-    with open(lp, 'wb') as f:
-        plistlib.dump(ldata, f)
-" 2>/dev/null || true
-            xattr -cr "$SYSTEM_APP" >/dev/null 2>&1 || true
+        fi
+        if [ ! -d "$SYSTEM_APP" ]; then
+            mv "$ISOLATED_APP" "$SYSTEM_APP" 2>/dev/null || true
             if [ -x "$LSREGISTER" ]; then
+                "$LSREGISTER" -u "$ISOLATED_APP" >/dev/null 2>&1 || true
                 "$LSREGISTER" -f "$SYSTEM_APP" >/dev/null 2>&1 || true
             fi
-            LAUNCH_TARGET="$SYSTEM_APP"
         fi
-    else
+    fi
+
+    REAL_APP=""
+    for cand in "$SYSTEM_APP" "$USER_APP" "$ISOLATED_APP"; do
+        if [ -d "$cand" ] && [ -f "$cand/Contents/Info.plist" ] && ! grep -q "com.antigravity-skin.launcher" "$cand/Contents/Info.plist" 2>/dev/null; then
+            REAL_APP="$cand"
+            break
+        fi
+    done
+
+    AGENT_READY=0
+    if [ "$MAC_LAUNCHER_MODE" = "agent" ] && [ -n "$REAL_APP" ] && xcode-select -p >/dev/null 2>&1 && command -v swiftc >/dev/null 2>&1 && [ -f "$TARGET_DIR/scripts/mac-splash-launcher.swift" ]; then
+        mkdir -p "$AGENT_APP/Contents/MacOS" "$AGENT_APP/Contents/Resources" "$HOME/Library/LaunchAgents" 2>/dev/null || true
+        if swiftc -O -framework AppKit -framework WebKit "$TARGET_DIR/scripts/mac-splash-launcher.swift" -o "$AGENT_APP/Contents/MacOS/AntigravityLauncher" 2>/dev/null; then
+            chmod +x "$AGENT_APP/Contents/MacOS/AntigravityLauncher" 2>/dev/null || true
+            python3 -c "
+import json, plistlib, shutil, os
+agent = '$AGENT_APP'
+real_app = '$REAL_APP'
+rp = os.path.join(real_app, 'Contents/Info.plist')
+lp = os.path.join(agent, 'Contents/Info.plist')
+out_res = os.path.join(agent, 'Contents/Resources')
+orig_res = os.path.join(real_app, 'Contents/Resources')
+if os.path.isdir(orig_res):
+    for f in os.listdir(orig_res):
+        if f.endswith('.icns') or f == 'Assets.car':
+            shutil.copy2(os.path.join(orig_res, f), os.path.join(out_res, f))
+with open(os.path.join(out_res, '.agy-launcher-marker'), 'w') as mf:
+    mf.write('com.antigravity-skin.agent')
+with open(os.path.join(out_res, 'launcher-config.json'), 'w') as cf:
+    json.dump({'realAppPath': real_app, 'pluginRoot': '$TARGET_DIR'}, cf, indent=2)
+with open(rp, 'rb') as rf:
+    rdata = plistlib.load(rf)
+ldata = {
+    'CFBundleDevelopmentRegion': 'en',
+    'CFBundleExecutable': 'AntigravityLauncher',
+    'CFBundleIconFile': rdata.get('CFBundleIconFile', 'icon.icns'),
+    'CFBundleIdentifier': 'com.antigravity-skin.agent',
+    'CFBundleInfoDictionaryVersion': '6.0',
+    'CFBundleName': 'Antigravity Skin Agent',
+    'CFBundleDisplayName': 'Antigravity Skin Agent',
+    'CFBundlePackageType': 'APPL',
+    'CFBundleShortVersionString': rdata.get('CFBundleShortVersionString', '1.0.0'),
+    'CFBundleVersion': rdata.get('CFBundleVersion', '1.0.0'),
+    'LSMinimumSystemVersion': '11.0',
+    'LSUIElement': True,
+    'NSHighResolutionCapable': True
+}
+if 'CFBundleIconName' in rdata:
+    ldata['CFBundleIconName'] = rdata['CFBundleIconName']
+with open(lp, 'wb') as lf:
+    plistlib.dump(ldata, lf)
+" 2>/dev/null || true
+            xattr -cr "$AGENT_APP" >/dev/null 2>&1 || true
+            codesign --force --deep --sign - "$AGENT_APP" >/dev/null 2>&1 || true
+            cat > "$AGENT_PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.antigravity-skin.agent</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$AGENT_APP/Contents/MacOS/AntigravityLauncher</string>
+    <string>--agent</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <key>LimitLoadToSessionType</key>
+  <string>Aqua</string>
+</dict>
+</plist>
+EOF
+            launchctl bootout "gui/$(id -u)/com.antigravity-skin.agent" >/dev/null 2>&1 || true
+            pkill -f "AntigravitySkinAgent\.app/Contents/" 2>/dev/null || true
+            launchctl bootstrap "gui/$(id -u)" "$AGENT_PLIST" >/dev/null 2>&1 || launchctl load -w "$AGENT_PLIST" >/dev/null 2>&1 || true
+            launchctl kickstart -k "gui/$(id -u)/com.antigravity-skin.agent" >/dev/null 2>&1 || true
+            AGENT_READY=1
+            LAUNCH_TARGET="$REAL_APP"
+        fi
+    fi
+
+    if [ "$AGENT_READY" -eq 0 ]; then
+        launchctl bootout "gui/$(id -u)/com.antigravity-skin.agent" >/dev/null 2>&1 || true
+        rm -f "$AGENT_PLIST" 2>/dev/null || true
         mkdir -p "$HOME/Applications" 2>/dev/null || true
-        REAL_APP=""
-        for cand in "$SYSTEM_APP" "$USER_APP" "$ISOLATED_APP"; do
-            if [ -d "$cand" ] && [ -f "$cand/Contents/Info.plist" ] && ! grep -q "com.antigravity-skin.launcher" "$cand/Contents/Info.plist" 2>/dev/null; then
-                REAL_APP="$cand"
-                break
-            fi
-        done
         if [ -n "$REAL_APP" ] && command -v osacompile >/dev/null 2>&1; then
             LAUNCHER_TMP=$(mktemp -d)
             cat > "$LAUNCHER_TMP/launcher.applescript" <<EOF

@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url';
 import {
   BOOT_PATCH_MARKER,
   MAC_LAUNCHER_BUNDLE_ID,
+  MAC_AGENT_BUNDLE_ID,
+  MAC_AGENT_LABEL,
+  normalizeMacLauncherMode,
   getMacIsolationPaths,
   writeJsonAtomic,
   readJsonSafe,
@@ -18,7 +21,9 @@ import {
   extractPlistArraySection,
   buildMacLauncherAppleScript,
   buildMacLauncherInfoPlist,
-  resolveMacLaunchTarget
+  buildMacAgentLaunchPlist,
+  resolveMacLaunchTarget,
+  parseMacCodesignOutput
 } from '../scripts/platform-host.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -34,10 +39,13 @@ test('v0.3.4: manifests and config defaults enforce zero-patch default', () => {
   const plugin = JSON.parse(readText('plugin.json'));
   const defCfg = JSON.parse(readText('config.default.json'));
 
-  assert.equal(pkg.version, '0.3.4');
-  assert.equal(plugin.version, '0.3.4');
+  assert.equal(pkg.version, '0.3.5');
+  assert.equal(plugin.version, '0.3.5');
   assert.equal(defCfg.features.kernelInjection, false);
-  assert.equal(defCfg.features.macLauncherMode, 'isolate');
+  assert.equal(defCfg.features.macLauncherMode, 'agent');
+  assert.equal(normalizeMacLauncherMode('isolate'), 'agent');
+  assert.equal(normalizeMacLauncherMode('agent'), 'agent');
+  assert.equal(normalizeMacLauncherMode('keep_original'), 'keep_original');
 });
 
 test('v0.3.4: platform-host atomic JSON write, config sync & asar patch detection', () => {
@@ -68,13 +76,25 @@ test('v0.3.4: macOS launcher plist, AppleScript & bundle isolation guards', () =
   try {
     const iso = getMacIsolationPaths('/Users/tester');
     assert.ok(iso.isolatedApp.includes('AntigravitySkin.noindex'));
+    assert.ok(iso.agentApp.includes('AntigravitySkinAgent.app'));
+    assert.ok(iso.agentPlist.includes(MAC_AGENT_LABEL));
     assert.ok(iso.keepOriginalLauncher.endsWith('Antigravity Skin.app'));
+
+    const agentLaunchPlist = buildMacAgentLaunchPlist({
+      executablePath: '/Users/tester/Library/Application Support/AntigravitySkin.noindex/AntigravitySkinAgent.app/Contents/MacOS/AntigravityLauncher'
+    });
+    assert.ok(agentLaunchPlist.includes(MAC_AGENT_LABEL));
+    assert.ok(agentLaunchPlist.includes('--agent'));
+    assert.ok(agentLaunchPlist.includes('<key>LimitLoadToSessionType</key>'));
+    assert.ok(MAC_AGENT_BUNDLE_ID.includes('antigravity-skin'));
 
     const samplePlist = `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
 <dict>
   <key>CFBundleIconFile</key>
   <string>Antigravity.icns</string>
+  <key>CFBundleIconName</key>
+  <string>AppIcon</string>
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>
@@ -108,7 +128,10 @@ test('v0.3.4: macOS launcher plist, AppleScript & bundle isolation guards', () =
       version: '1.0.0'
     });
     assert.ok(launcherPlist.includes(MAC_LAUNCHER_BUNDLE_ID));
+    assert.ok(/<key>CFBundleExecutable<\/key>\s*<string>droplet<\/string>/.test(launcherPlist));
+    assert.ok(/<key>CFBundleIconName<\/key>\s*<string>AppIcon<\/string>/.test(launcherPlist));
     assert.ok(/<key>LSUIElement<\/key>\s*<true\/>/.test(launcherPlist));
+    assert.ok(/<key>OSAAppletShowStartupScreen<\/key>\s*<false\/>/.test(launcherPlist));
     assert.ok(launcherPlist.includes('<string>Antigravity.icns</string>'));
     assert.ok(launcherPlist.includes('<key>CFBundleDocumentTypes</key>'));
     assert.ok(launcherPlist.includes('<key>CFBundleURLTypes</key>'));
@@ -158,7 +181,8 @@ test('v0.3.4: skin-engine enforces zero-patch sentinel, URL whitelist & protecte
   const src = readText('sidecars/skin-engine/main.mjs');
 
   assert.ok(src.includes('kernelInjection: false'));
-  assert.ok(src.includes("macLauncherMode: 'isolate'"));
+  assert.ok(src.includes("macLauncherMode: 'agent'"));
+  assert.ok(src.includes('normalizeMacLauncherMode'));
   assert.ok(src.includes('ensureKernelInjectionSyncedWithHost'));
   assert.ok(src.includes("if (!kernelInjection || !versionChanged) return;"));
   assert.ok(src.includes("state = cdpAvailable ? 'ok' : 'cdp_inactive'"));
@@ -218,8 +242,10 @@ test('v0.3.4: host & Mode B install/uninstall/self-heal scripts align with zero-
 
   assert.ok(installSh.includes('provisionSplash.js'));
   assert.ok(installSh.includes('com.antigravity-skin.launcher'));
+  assert.ok(installSh.includes('com.antigravity-skin.agent'));
   assert.ok(installSh.includes('if [ "$KERNEL_INJECTION" = "1" ]; then'));
   assert.ok(uninstallSh.includes('com.antigravity-skin.launcher'));
+  assert.ok(uninstallSh.includes('com.antigravity-skin.agent'));
   assert.ok(uninstallSh.includes('lsregister'));
 });
 
@@ -233,6 +259,11 @@ test('v0.3.4: Sidecar panel uses inline confirmation (no confirm/alert) & expose
   assert.ok(html.includes('id="cfg-kernelInjection"'));
   assert.ok(html.includes('id="cfg-macLauncherMode"'));
   assert.ok(html.includes('id="mac-sign-warning"'));
+  assert.ok(html.includes('id="mac-signature-row"'));
+  assert.ok(html.includes('id="mac-signature-pill"'));
+  assert.ok(html.includes('id="recheck-signature-btn"'));
+  assert.ok(html.includes('id="mac-dock-pin-row"'));
+  assert.ok(html.includes('id="pin-dock-btn"'));
   assert.ok(html.includes('id="kernel-confirm-box"'));
   assert.ok(html.includes('id="kernel-confirm-ok"'));
   assert.ok(html.includes('id="kernel-confirm-cancel"'));
@@ -243,12 +274,60 @@ test('v0.3.4: Sidecar panel uses inline confirmation (no confirm/alert) & expose
   assert.ok(appJs.includes('/api/patch-restore'));
   assert.ok(appJs.includes('/api/shortcuts-repair'));
   assert.ok(appJs.includes('/api/mac-launcher-mode'));
+  assert.ok(appJs.includes('/api/mac-pin-dock'));
 
   assert.ok(panelMain.includes('/api/patch-restore'));
   assert.ok(panelMain.includes('/api/shortcuts-repair'));
   assert.ok(panelMain.includes('/api/mac-launcher-mode'));
+  assert.ok(panelMain.includes('/api/mac-pin-dock'));
   assert.ok(panelMain.includes('prevFeatures.kernelInjection'));
   assert.ok(platformCompat.includes('AntigravitySkin.noindex'));
+
+  const skinSrc = readText('sidecars/skin-engine/main.mjs');
+  assert.ok(skinSrc.includes('/api/client-signature'));
+  assert.ok(skinSrc.includes('inspectMacClientSignature'));
+  assert.ok(skinSrc.includes('readActiveMacLauncherSplashState'));
+  assert.ok(skinSrc.includes('notifyMacLauncherSplashReadyAfterPaint'));
+
+  const swiftSrc = readText('scripts/mac-splash-launcher.swift');
+  assert.ok(swiftSrc.includes('setActivationPolicy(.accessory)'));
+  assert.ok(swiftSrc.includes('willLaunchApplicationNotification'));
+  assert.ok(swiftSrc.includes('KERN_PROCARGS2'));
+  assert.ok(swiftSrc.includes('--agent'));
+  assert.ok(swiftSrc.includes('launcher-splash-state.json'));
+  assert.ok(swiftSrc.includes('window_state.json'));
+  assert.ok(swiftSrc.includes('--remote-debugging-port=0'));
+  assert.ok(swiftSrc.includes('logo-pulse'));
+  assert.ok(swiftSrc.includes('M144.248 149.062'));
+  assert.ok(swiftSrc.includes('CGWindowListCopyWindowInfo'));
+  assert.ok(swiftSrc.includes('edgePadding'));
+
+  const platformSrc = readText('scripts/platform-host.mjs');
+  assert.ok(platformSrc.includes('pinMacLauncherToDock'));
+  assert.ok(platformSrc.includes('ensureMacDockPinnedOnFirstInstall'));
+
+  const officialSig = parseMacCodesignOutput([
+    'Identifier=com.google.antigravity',
+    'Authority=Developer ID Application: Google LLC (EQHXZ8M8AV)',
+    'Authority=Developer ID Certification Authority',
+    'TeamIdentifier=EQHXZ8M8AV',
+    'Notarization Ticket=stapled'
+  ].join('\n'), true, { appPath: '/Applications/Antigravity.app' });
+  assert.equal(officialSig.status, 'official_valid');
+  assert.equal(officialSig.official, true);
+  assert.equal(officialSig.teamId, 'EQHXZ8M8AV');
+  assert.equal(officialSig.signer, 'Google LLC');
+  assert.equal(officialSig.notarized, true);
+
+  const adhocBroken = parseMacCodesignOutput([
+    'Identifier=com.google.antigravity',
+    'Signature=adhoc',
+    'TeamIdentifier=not set'
+  ].join('\n'), false, { appPath: '/Applications/Antigravity.app' });
+  assert.equal(adhocBroken.status, 'adhoc_invalid');
+  assert.equal(adhocBroken.official, false);
+  assert.equal(adhocBroken.isAdhoc, true);
+  assert.equal(adhocBroken.verified, false);
 
   const syncSrc = readText('scripts/sync-all.mjs');
   for (const requiredFile of [

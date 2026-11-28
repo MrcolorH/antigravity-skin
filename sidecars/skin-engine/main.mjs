@@ -22,7 +22,11 @@ import {
   writeJsonAtomic,
   patchWindowsShortcuts,
   syncMacManualReinstallIfNeeded,
-  setupMacZeroPatchLauncher
+  setupMacZeroPatchLauncher,
+  pinMacLauncherToDock,
+  inspectMacClientSignature,
+  normalizeMacLauncherMode,
+  spawnDetachedMacLauncherWorker
 } from '../../scripts/platform-host.mjs';
 
 // 1. 确保启用原生 WebSocket (Node 20+ --experimental-websocket)
@@ -58,7 +62,74 @@ const BOOT_VIDEOS_DIR = path.join(VIDEOS_DIR, 'boot');
 // ---------------------------------------------------------------------------
 const BOOT_PATCH_MARKER = 'agy-video-boot-host';
 const SELF_HEAL_STATE_FILE = path.join(PLUGIN_ROOT, 'state', 'boot-patch.json');
+const MAC_SPLASH_STATE_FILE = path.join(os.homedir(), '.gemini', 'antigravity', 'sidecar_data', 'antigravity-skin', 'launcher-splash-state.json');
 let __bootPatchCache = { at: 0, value: null };
+let __signatureCache = { at: 0, key: '', value: null };
+
+function readActiveMacLauncherSplashState() {
+  if (process.platform !== 'darwin') return null;
+  try {
+    if (!fs.existsSync(MAC_SPLASH_STATE_FILE)) return null;
+    const data = JSON.parse(fs.readFileSync(MAC_SPLASH_STATE_FILE, 'utf8'));
+    if (!data || !data.bootHandledByLauncher || data.ready) return null;
+    const ageMs = Date.now() - Number(data.startedAt || 0);
+    if (!Number.isFinite(ageMs) || ageMs < 0 || ageMs > 60000) return null;
+    if (Number.isInteger(data.launcherPid) && data.launcherPid > 0) {
+      try { process.kill(data.launcherPid, 0); } catch (_) { return null; }
+    }
+    return data;
+  } catch (_) {
+    return null;
+  }
+}
+
+function markMacLauncherSplashReady() {
+  if (process.platform !== 'darwin') return;
+  try {
+    if (!fs.existsSync(MAC_SPLASH_STATE_FILE)) return;
+    const data = JSON.parse(fs.readFileSync(MAC_SPLASH_STATE_FILE, 'utf8'));
+    if (!data || data.ready) return;
+    writeJsonAtomic(MAC_SPLASH_STATE_FILE, {
+      ...data,
+      ready: true,
+      readyAt: Date.now()
+    });
+  } catch (_) {}
+}
+
+async function notifyMacLauncherSplashReadyAfterPaint(send, cfg) {
+  if (process.platform !== 'darwin') return;
+  if (!readActiveMacLauncherSplashState()) return;
+  const needWall = isWallpaperSkinActive(cfg);
+  if (needWall && typeof send === 'function') {
+    const deadline = Date.now() + 2400;
+    while (Date.now() < deadline) {
+      try {
+        const res = await send('Runtime.evaluate', {
+          expression: `(() => {
+            const vid = document.getElementById('agy-dynamic-video');
+            if (vid) return vid.readyState >= 2;
+            if (document.getElementById('agy-dynamic-scene') || document.getElementById('agy-dynamic-iframe')) return true;
+            return false;
+          })()`,
+          returnByValue: true
+        });
+        if (res?.result?.value === true) break;
+      } catch (_) {
+        break;
+      }
+      await new Promise(r => setTimeout(r, 120));
+    }
+  } else {
+    await new Promise(r => setTimeout(r, 150));
+  }
+  markMacLauncherSplashReady();
+}
+
+function invalidateStatusCaches() {
+  __bootPatchCache = { at: 0, value: null };
+  __signatureCache = { at: 0, key: '', value: null };
+}
 
 // 关键：Sidecar 运行在 Electron 宿主中，Electron 会劫持 fs，直接 read 一个 *.asar 文件
 // 会被当成「读取 asar 内某个成员」而抛 ENOENT。必须用 original-fs 拿到未劫持的原生 fs。
@@ -94,7 +165,7 @@ function ensureKernelInjectionSyncedWithHost(cfgObj) {
     const asarPath = resDir ? path.join(resDir, 'app.asar') : '';
     const { bootMarkerPresent } = detectAsarPatchState(asarPath, readFileRaw);
     cfgObj.features.kernelInjection = !!bootMarkerPresent;
-    if (!cfgObj.features.macLauncherMode) cfgObj.features.macLauncherMode = 'isolate';
+    cfgObj.features.macLauncherMode = normalizeMacLauncherMode(cfgObj.features.macLauncherMode);
     writeJsonAtomic(CONFIG_FILE, cfgObj);
     if (!bootMarkerPresent && process.platform === 'win32') {
       try {
@@ -109,6 +180,31 @@ function ensureKernelInjectionSyncedWithHost(cfgObj) {
   return cfgObj;
 }
 
+function getStatMtimeSafe(filePath) {
+  try {
+    return String(rawFs.statSync(filePath).mtimeMs || 0);
+  } catch (_) {
+    try { return String(fs.statSync(filePath).mtimeMs || 0); } catch (__) { return '0'; }
+  }
+}
+
+function getClientSignatureCached(force = false, resourcesDir = '') {
+  if (process.platform !== 'darwin') {
+    return { supported: false, platform: process.platform, status: 'unsupported' };
+  }
+  const dir = resourcesDir || locateAntigravityResources() || '';
+  const asarMtime = dir ? getStatMtimeSafe(path.join(dir, 'app.asar')) : '0';
+  const codeResMtime = dir ? getStatMtimeSafe(path.resolve(dir, '..', '_CodeSignature', 'CodeResources')) : '0';
+  const cacheKey = `${dir}|${asarMtime}|${codeResMtime}`;
+  const now = Date.now();
+  if (!force && __signatureCache.value && __signatureCache.key === cacheKey && (now - __signatureCache.at < 60000)) {
+    return __signatureCache.value;
+  }
+  const value = inspectMacClientSignature({ verify: true });
+  __signatureCache = { at: now, key: cacheKey, value };
+  return value;
+}
+
 function getBootPatchStatus(force = false) {
   const now = Date.now();
   if (!force && __bootPatchCache.value && now - __bootPatchCache.at < 5000) {
@@ -120,7 +216,7 @@ function getBootPatchStatus(force = false) {
 
   const cfg = readConfig();
   const kernelInjection = cfg?.features?.kernelInjection === true;
-  const macLauncherMode = cfg?.features?.macLauncherMode === 'keep_original' ? 'keep_original' : 'isolate';
+  const macLauncherMode = normalizeMacLauncherMode(cfg?.features?.macLauncherMode);
 
   const resourcesDir = locateAntigravityResources();
   let patched = false;
@@ -144,6 +240,8 @@ function getBootPatchStatus(force = false) {
     }
   }
 
+  const clientSignature = getClientSignatureCached(force, resourcesDir);
+
   const value = {
     installed: !!resourcesDir,
     patched: fullyPatched,
@@ -158,7 +256,8 @@ function getBootPatchStatus(force = false) {
     hasBackup: !!resourcesDir && fs.existsSync(path.join(resourcesDir, 'app.asar.bak')),
     pending: kernelInjection && !!(healState && healState.pending),
     deferredReason: (healState && healState.deferredReason) || '',
-    lastHealAt: (healState && healState.lastHealAt) || ''
+    lastHealAt: (healState && healState.lastHealAt) || '',
+    clientSignature
   };
   __bootPatchCache = { at: now, value };
   return value;
@@ -333,7 +432,7 @@ function buildDefaultConfig() {
     enabled: true,
     features: {
       kernelInjection: false,
-      macLauncherMode: 'isolate',
+      macLauncherMode: 'agent',
       bootAnimation: false,
       bootAnimationConfig: {
         type: 'video',
@@ -421,7 +520,7 @@ function normalizeConfig(raw) {
     inlineEnabled: dash.inlineEnabled !== false
   };
   out.features.kernelInjection = out.features.kernelInjection === true;
-  out.features.macLauncherMode = out.features.macLauncherMode === 'keep_original' ? 'keep_original' : 'isolate';
+  out.features.macLauncherMode = normalizeMacLauncherMode(out.features.macLauncherMode);
   // 路径归一化：容忍用户手填 E:////foo 或正反斜杠混写
   try {
     const libCfg = out.features.externalWallpaperLibrary;
@@ -1310,7 +1409,7 @@ const server = http.createServer((req, res) => {
         if (!rawParsed || typeof rawParsed !== 'object') throw new Error('Invalid config object');
         if (!rawParsed.features || typeof rawParsed.features !== 'object') rawParsed.features = {};
         rawParsed.features.kernelInjection = current?.features?.kernelInjection === true;
-        rawParsed.features.macLauncherMode = current?.features?.macLauncherMode === 'keep_original' ? 'keep_original' : 'isolate';
+        rawParsed.features.macLauncherMode = normalizeMacLauncherMode(current?.features?.macLauncherMode);
         const parsed = normalizeConfig(rawParsed);
         writeConfig(parsed);
         // 若配置了场景素材，后台静默自动提取并持久化该素材的高清大图，为冷启动提供 100% 动态对齐的高清原画
@@ -1419,6 +1518,14 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (url.pathname === '/api/client-signature' && req.method === 'GET') {
+    const force = url.searchParams.get('force') !== '0';
+    const sig = getClientSignatureCached(force);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, ...sig }));
+    return;
+  }
+
   if (url.pathname === '/api/boot-patch/dismiss-notice' && req.method === 'POST') {
     try {
       const sentinelFile = path.join(PLUGIN_ROOT, 'state', 'patch-sentinel.json');
@@ -1469,23 +1576,27 @@ const server = http.createServer((req, res) => {
       result = patchWindowsShortcuts({ pluginRoot: PLUGIN_ROOT });
     } else if (process.platform === 'darwin') {
       const cfg = readConfig();
-      const mode = cfg?.features?.macLauncherMode === 'keep_original' ? 'keep_original' : 'isolate';
+      const mode = normalizeMacLauncherMode(cfg?.features?.macLauncherMode);
       result = setupMacZeroPatchLauncher({ mode, isInsideHost: true });
+      if (result?.deferred === 'inside_host') {
+        const spawnRes = spawnDetachedMacLauncherWorker({ mode, pluginRoot: PLUGIN_ROOT, delayMs: 1200 });
+        result = { ...result, ok: !!spawnRes.ok, relaunching: !!spawnRes.ok };
+      }
     }
-    __bootPatchCache = { at: 0, value: null };
+    invalidateStatusCaches();
     res.writeHead(result.ok ? 200 : 500, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(result));
     return;
   }
 
-  // API: 切换 macOS 启动器模式 (isolate / keep_original)
+  // API: 切换 macOS 启动器模式 (agent / keep_original)
   if (url.pathname === '/api/mac-launcher/mode' && req.method === 'POST') {
     let body = '';
     req.on('data', chunk => body += chunk);
     req.on('end', () => {
       try {
         const parsed = body ? JSON.parse(body) : {};
-        const nextMode = parsed.mode === 'keep_original' ? 'keep_original' : 'isolate';
+        const nextMode = normalizeMacLauncherMode(parsed.mode);
         const cfg = readConfig();
         cfg.features = cfg.features || {};
         cfg.features.macLauncherMode = nextMode;
@@ -1493,12 +1604,15 @@ const server = http.createServer((req, res) => {
         let applyRes = { ok: true, mode: nextMode };
         if (process.platform === 'darwin') {
           applyRes = setupMacZeroPatchLauncher({ mode: nextMode, isInsideHost: true });
-          if (applyRes.ok && applyRes.mode && applyRes.mode !== nextMode) {
+          if (applyRes?.deferred === 'inside_host') {
+            const spawnRes = spawnDetachedMacLauncherWorker({ mode: nextMode, pluginRoot: PLUGIN_ROOT, delayMs: 1200 });
+            applyRes = { ...applyRes, ok: !!spawnRes.ok, relaunching: !!spawnRes.ok };
+          } else if (applyRes.ok && applyRes.mode && applyRes.mode !== nextMode) {
             cfg.features.macLauncherMode = applyRes.mode;
             writeConfig(cfg);
           }
         }
-        __bootPatchCache = { at: 0, value: null };
+        invalidateStatusCaches();
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ...applyRes, macLauncherMode: cfg.features.macLauncherMode }));
       } catch (e) {
@@ -1506,6 +1620,16 @@ const server = http.createServer((req, res) => {
         res.end(JSON.stringify({ ok: false, error: e.message }));
       }
     });
+    return;
+  }
+
+  // API: 一键将 macOS 入口固定到程序坞 (Dock)
+  if (url.pathname === '/api/mac-launcher/pin-dock' && req.method === 'POST') {
+    const cfg = readConfig();
+    const mode = normalizeMacLauncherMode(cfg?.features?.macLauncherMode);
+    const pinRes = pinMacLauncherToDock({ mode });
+    res.writeHead(pinRes.ok ? 200 : 500, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(pinRes));
     return;
   }
 
@@ -1529,7 +1653,7 @@ const server = http.createServer((req, res) => {
       cfg.features = cfg.features || {};
       cfg.features.kernelInjection = true;
       writeConfig(cfg);
-      __bootPatchCache = { at: 0, value: null };
+      invalidateStatusCaches();
     } catch (_) {}
 
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -1587,7 +1711,7 @@ const server = http.createServer((req, res) => {
       cfg.features = cfg.features || {};
       cfg.features.kernelInjection = false;
       writeConfig(cfg);
-      __bootPatchCache = { at: 0, value: null };
+      invalidateStatusCaches();
     } catch (_) {}
 
     if (process.platform === 'win32') {
@@ -1602,7 +1726,7 @@ const server = http.createServer((req, res) => {
     } else if (process.platform === 'darwin') {
       try {
         const cfg = readConfig();
-        const mode = cfg?.features?.macLauncherMode === 'keep_original' ? 'keep_original' : 'isolate';
+        const mode = normalizeMacLauncherMode(cfg?.features?.macLauncherMode);
         setupMacZeroPatchLauncher({ mode, isInsideHost: true });
       } catch (_) {}
     }
@@ -2957,9 +3081,18 @@ function buildClientBundle() {
   }
 
   // 0. 最先置顶：第 0 毫秒强力实施视口防白闪与标题栏完全透明
-  // 若宿主已注入 loadingOverlay.js（Windows 或 macOS），主进程原生 WebContentsView 已独占遮罩，严禁在页面注入纯黑 html/body 防白闪样式
+  // 若宿主已注入 loadingOverlay.js（Windows 或 macOS），或 macOS 原生 Splash 启动器已接管开屏，严禁在页面注入纯黑 html/body 防白闪样式
   const isHostBootPatched = isHostBootOverlayPatched();
-  if (isHostBootPatched) {
+  const isNativeMacSplashActive = !!readActiveMacLauncherSplashState();
+  if (isNativeMacSplashActive) {
+    bundleParts.push(`(() => {
+      try {
+        window.__agyMasterBootHandled = true;
+        window.__agyHostOverlayActive = true;
+      } catch (_) {}
+    })();`);
+  }
+  if (isHostBootPatched || isNativeMacSplashActive) {
     bundleParts.push(`(() => {
       try {
         if (typeof document !== 'undefined') {
@@ -3207,7 +3340,8 @@ function createCdpSession(target, port) {
     try {
       const cfg = readConfig();
       const hostPatched = isHostBootOverlayPatched();
-      let alreadyBooted = hostPatched;
+      const nativeSplashActive = !!readActiveMacLauncherSplashState();
+      let alreadyBooted = hostPatched || nativeSplashActive;
       if (!alreadyBooted) {
         try {
           const bootCheck = await send('Runtime.evaluate', {
@@ -3281,6 +3415,7 @@ function createCdpSession(target, port) {
       }
     } catch (_) {}
     await executeInjection();
+    notifyMacLauncherSplashReadyAfterPaint(send, readConfig()).catch(() => {});
   };
 
   ws.onmessage = async (event) => {
@@ -3377,6 +3512,7 @@ function createCdpSession(target, port) {
           console.log(`[Skin Engine] Target ${targetId} lost skin or state out-of-sync (3 consecutive fails), auto-healing...`);
           session.unhealthyCount = 0;
           await executeInjection();
+    notifyMacLauncherSplashReadyAfterPaint(send, readConfig()).catch(() => {});
         }
       } else {
         session.unhealthyCount = 0;

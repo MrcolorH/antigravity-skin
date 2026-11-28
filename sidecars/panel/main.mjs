@@ -94,14 +94,14 @@ const writeSkinConfigFallback = (cfg) => {
   }
   return { ok: true, fallback: true };
 };
-const getSkinPanelState = async () => {
+const getSkinPanelState = async (force = false) => {
   let config = readSkinConfig();
   let patchStatus = readPatchSentinel() || { state: 'unknown', patched: false };
   let engineOnline = false;
   try {
     const [remoteCfg, remotePatch] = await Promise.all([
       callSkinEngine('/api/config', 'GET').catch(() => null),
-      callSkinEngine('/api/boot-patch/status', 'GET').catch(() => null)
+      callSkinEngine(force ? '/api/boot-patch/status?force=1' : '/api/boot-patch/status', 'GET').catch(() => null)
     ]);
     if (remoteCfg && typeof remoteCfg === 'object') { config = remoteCfg; engineOnline = true; }
     if (remotePatch && typeof remotePatch === 'object') { patchStatus = remotePatch; engineOnline = true; }
@@ -195,6 +195,10 @@ if (process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
     try { return await callSkinEngine('/api/mac-launcher/mode', 'POST', data || {}); }
     catch (err) { return new Response(JSON.stringify({ ok: false, error: err?.message || 'Mode switch unavailable' }), { status: 502, contentType: 'application/json' }); }
   }, 'POST');
+  app.api('/api/mac-pin-dock', async () => {
+    try { return await callSkinEngine('/api/mac-launcher/pin-dock', 'POST', {}); }
+    catch (err) { return new Response(JSON.stringify({ ok: false, error: err?.message || 'Dock pin unavailable' }), { status: 502, contentType: 'application/json' }); }
+  }, 'POST');
   app.api('/api/update-check', async () => {
     try { return await callSkinEngine('/api/update/check', 'GET'); }
     catch (err) { return new Response(JSON.stringify({ ok: false, currentVersion: readPluginVersion(), error: err?.message || 'Update check unavailable' }), { status: 502, contentType: 'application/json' }); }
@@ -203,7 +207,7 @@ if (process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {
     try { return await callSkinEngine('/api/update/apply', 'POST', data || {}); }
     catch (err) { return new Response(JSON.stringify({ ok: false, error: err?.message || 'Update apply unavailable' }), { status: 502, contentType: 'application/json' }); }
   }, 'POST');
-  app.api('/api/skin-state', () => getSkinPanelState(), 'GET');
+  app.api('/api/skin-state', data => getSkinPanelState(data?.force === true || data?.force === '1'), 'GET');
   app.api('/api/skin-config', async () => {
     try { return await callSkinEngine('/api/config', 'GET'); }
     catch { return readSkinConfig(); }

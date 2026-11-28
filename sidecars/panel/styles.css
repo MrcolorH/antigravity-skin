@@ -310,6 +310,33 @@ html:not([data-pulse-theme="light"]) body:not(.standalone) .panel-footer {
 }
 .update-status-line.ok { color: var(--pulse-success); }
 .update-status-line.warn { color: var(--pulse-warning); }
+.signature-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--pulse-separator);
+}
+.signature-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--pulse-muted);
+}
+.signature-detail-line {
+  margin-top: 4px;
+  font-size: 10px;
+  color: var(--pulse-muted);
+  line-height: 1.4;
+  word-break: break-word;
+}
+.signature-detail-line.ok { color: var(--pulse-success); }
+.signature-detail-line.warn { color: var(--pulse-warning); }
 .save-hint { font-size: 10px; color: var(--pulse-muted); margin-top: 5px; }
 
 .btn {
