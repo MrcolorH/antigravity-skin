@@ -9,6 +9,7 @@ import {
   findOriginalResourcesDir,
   detectAsarPatchState,
   patchWindowsShortcuts,
+  getWindowsLauncherPaths,
   setupMacZeroPatchLauncher,
   ensureMacDockPinnedOnFirstInstall,
   resolveMacLaunchTarget,
@@ -483,10 +484,14 @@ if (effectiveKernelInjection) {
   if (fs.existsSync(registerScript)) {
     try { execSync(`"${process.execPath}" "${registerScript}" --unregister`, { stdio: 'ignore' }); } catch (_) {}
   }
-  console.log('\n[4/4] 正在配置 Windows 零改包快捷方式启动参数 (--remote-debugging-port=0)...');
+  console.log('\n[4/4] 正在配置 Windows 零改包原生 Splash 启动器与快捷方式...');
   try {
     const scRes = patchWindowsShortcuts({ pluginRoot: targetPluginDir });
-    console.log(`  [√] 快捷方式配置完成：更新 ${scRes.updated} 项${scRes.userCreated > 0 ? `，新建用户级快捷方式 ${scRes.userCreated} 项` : ''}。`);
+    if (scRes.launcherMode) {
+      console.log(`  [√] 原生防闪白启动器已编译就绪，快捷方式接管完成：更新 ${scRes.updated} 项${scRes.userCreated > 0 ? `，新建用户级快捷方式 ${scRes.userCreated} 项` : ''}。`);
+    } else {
+      console.log(`  [√] 快捷方式参数配置完成：更新 ${scRes.updated} 项${scRes.userCreated > 0 ? `，新建用户级快捷方式 ${scRes.userCreated} 项` : ''}。`);
+    }
     if (scRes.skippedReadOnly > 0 && scRes.userCreated === 0) {
       console.log(`  ⚠️ 有 ${scRes.skippedReadOnly} 个系统只读目录快捷方式无写入权限，请从桌面用户级入口启动。`);
     }
@@ -610,8 +615,10 @@ function restartAntigravity() {
         return candidates.find(c => fs.existsSync(c));
       }
 
-      const exe = findExe();
+      const winLauncher = !effectiveKernelInjection ? getWindowsLauncherPaths(targetPluginDir).launcherExe : '';
+      const exe = (winLauncher && fs.existsSync(winLauncher)) ? winLauncher : findExe();
       if (exe) {
+        const isLauncher = winLauncher && exe.toLowerCase() === winLauncher.toLowerCase();
         const exeDir = path.dirname(exe);
         const cleanEnv = { ...process.env };
         delete cleanEnv.ELECTRON_RUN_AS_NODE;
@@ -622,14 +629,15 @@ function restartAntigravity() {
 
         const escapedExe = exe.replace(/'/g, "''");
         const escapedDir = exeDir.replace(/'/g, "''");
+        const argListClause = isLauncher ? '' : " -ArgumentList '--remote-debugging-port=0'";
         try {
-          execSync(`powershell.exe -NoProfile -NonInteractive -Command "Start-Process -FilePath '${escapedExe}' -ArgumentList '--remote-debugging-port=0' -WorkingDirectory '${escapedDir}'"`, {
+          execSync(`powershell.exe -NoProfile -NonInteractive -Command "Start-Process -FilePath '${escapedExe}'${argListClause} -WorkingDirectory '${escapedDir}'"`, {
             windowsHide: true,
             stdio: 'ignore',
             env: cleanEnv
           });
         } catch (_) {
-          const child = spawn(exe, ['--remote-debugging-port=0'], { cwd: exeDir, detached: true, stdio: 'ignore', env: cleanEnv });
+          const child = spawn(exe, isLauncher ? [] : ['--remote-debugging-port=0'], { cwd: exeDir, detached: true, stdio: 'ignore', env: cleanEnv });
           child.unref();
         }
         console.log('✨ 客户端已成功重新拉起启动！');

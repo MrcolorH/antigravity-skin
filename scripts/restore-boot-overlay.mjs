@@ -8,6 +8,7 @@ import {
   resolveMacLaunchTarget,
   updateKernelInjectionConfig,
   patchWindowsShortcuts,
+  getWindowsLauncherPaths,
   getDefaultPluginRoot,
   runPowerShellScript
 } from './platform-host.mjs';
@@ -21,10 +22,16 @@ const FROM_PLUGIN = args.includes('--from-plugin');
 const IS_DETACHED_WORKER = args.includes('--detached-worker');
 const delayArg = args.find(a => a.startsWith('--delay-ms='));
 const DELAY_MS = delayArg ? Math.max(0, Number(delayArg.split('=')[1]) || 0) : 0;
+const RESTORE_LOG = path.join(os.tmpdir(), 'antigravity-skin-restore.log');
+
+function logRestore(msg) {
+  try { fs.appendFileSync(RESTORE_LOG, `[${new Date().toISOString()}] ${msg}\n`, 'utf8'); } catch (_) {}
+}
 
 if (IS_DETACHED_WORKER && DELAY_MS > 0) {
   await new Promise(resolve => setTimeout(resolve, DELAY_MS));
 }
+logRestore(`restore-boot-overlay started (detached=${IS_DETACHED_WORKER}, fromPlugin=${FROM_PLUGIN})`);
 
 console.log('==================================================');
 console.log('  Antigravity 前置开机动画与内核补丁一键还原工具');
@@ -91,20 +98,22 @@ try {
     const isRunning = out.includes('antigravity.exe') || out.includes('antigravity ide.exe');
     if (isRunning) {
       console.log('⚠️ 检测到 Antigravity 客户端正在运行，正在自动退出以恢复官方备份...');
+      logRestore('killing Antigravity processes...');
       try {
-        execSync('taskkill /F /IM Antigravity.exe /T', { stdio: 'ignore' });
+        execSync('taskkill /F /IM Antigravity.exe', { stdio: 'ignore' });
       } catch (_) {}
       try {
-        execSync('taskkill /F /IM "Antigravity IDE.exe" /T', { stdio: 'ignore' });
+        execSync('taskkill /F /IM "Antigravity IDE.exe"', { stdio: 'ignore' });
       } catch (_) {}
       const start = Date.now();
-      while (Date.now() - start < 3000) {
+      while (Date.now() - start < 4500) {
         try {
           const chk = execSync('tasklist /NH', { encoding: 'utf8' }).toLowerCase();
           if (!chk.includes('antigravity.exe') && !chk.includes('antigravity ide.exe')) break;
         } catch (_) { break; }
         const t = Date.now(); while (Date.now() - t < 150) {}
       }
+      const waitLock = Date.now(); while (Date.now() - waitLock < 300) {}
       console.log('✅ Antigravity 客户端已成功退出。');
     }
   } else if (process.platform === 'darwin') {
@@ -135,10 +144,25 @@ try {
 } catch (_) {}
 
 try {
-  if (fs.existsSync(asarPath)) {
-    fs.unlinkSync(asarPath);
+  let restoredOk = false;
+  let lastCopyErr = null;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try {
+      if (fs.existsSync(asarPath)) {
+        fs.unlinkSync(asarPath);
+      }
+      fs.copyFileSync(backupPath, asarPath);
+      restoredOk = true;
+      break;
+    } catch (copyErr) {
+      lastCopyErr = copyErr;
+      const t = Date.now(); while (Date.now() - t < 150) {}
+    }
   }
-  fs.copyFileSync(backupPath, asarPath);
+  if (!restoredOk) {
+    throw lastCopyErr || new Error('restore copy failed');
+  }
+  logRestore('successfully restored app.asar from app.asar.bak');
   console.log('✅ 已成功还原为 100% 官方原版 app.asar！');
 
   updateKernelInjectionConfig(false, getDefaultPluginRoot());
@@ -214,8 +238,10 @@ try {
           return null;
         }
 
-        const exe = findAntigravityExe();
+        const winLauncherExe = FROM_PLUGIN ? getWindowsLauncherPaths(getDefaultPluginRoot()).launcherExe : '';
+        const exe = (winLauncherExe && fs.existsSync(winLauncherExe)) ? winLauncherExe : findAntigravityExe();
         if (exe) {
+          const isLauncher = winLauncherExe && exe.toLowerCase() === winLauncherExe.toLowerCase();
           console.log(`🚀 正在自动为您重新启动 Antigravity 客户端 (${path.basename(exe)})...`);
           const exeDir = path.dirname(exe);
           const cleanEnv = { ...process.env };
@@ -227,8 +253,8 @@ try {
 
           const escapedExe = exe.replace(/'/g, "''");
           const escapedDir = exeDir.replace(/'/g, "''");
-          const argClause = FROM_PLUGIN ? " -ArgumentList '--remote-debugging-port=0'" : '';
-          const spawnArgs = FROM_PLUGIN ? ['--remote-debugging-port=0'] : [];
+          const argClause = (FROM_PLUGIN && !isLauncher) ? " -ArgumentList '--remote-debugging-port=0'" : '';
+          const spawnArgs = (FROM_PLUGIN && !isLauncher) ? ['--remote-debugging-port=0'] : [];
           try {
             execSync(`powershell.exe -NoProfile -NonInteractive -Command "Start-Process -FilePath '${escapedExe}'${argClause} -WorkingDirectory '${escapedDir}'"`, {
               windowsHide: true,

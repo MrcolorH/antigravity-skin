@@ -4,12 +4,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import crypto from 'node:crypto';
 import { execSync, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const PLATFORM_HOST_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 export const BOOT_PATCH_MARKER = 'agy-video-boot-host';
+export const WIN_SPLASH_LAUNCHER_EXE = 'AntigravitySkinLauncher.exe';
 export const MAC_LAUNCHER_BUNDLE_ID = 'com.antigravity-skin.launcher';
 export const MAC_AGENT_BUNDLE_ID = 'com.antigravity-skin.agent';
 export const MAC_AGENT_LABEL = 'com.antigravity-skin.agent';
@@ -205,13 +207,195 @@ export function runPowerShellScript(scriptText) {
   }
 }
 
-export function patchWindowsShortcuts({ pluginRoot = getDefaultPluginRoot() } = {}) {
-  if (process.platform !== 'win32') {
-    return { ok: true, updated: 0, userCreated: 0, skippedReadOnly: 0 };
+export function getWindowsLauncherPaths(pluginRoot = getDefaultPluginRoot()) {
+  const sourceInPlugin = path.join(pluginRoot, 'scripts', 'win-splash-launcher.cs');
+  const sourceInRepo = path.join(PLATFORM_HOST_DIR, 'win-splash-launcher.cs');
+  const sourcePath = fs.existsSync(sourceInPlugin) ? sourceInPlugin : sourceInRepo;
+  const binDir = path.join(pluginRoot, 'bin');
+  return {
+    sourcePath,
+    sourceInRepo,
+    binDir,
+    launcherExe: path.join(binDir, WIN_SPLASH_LAUNCHER_EXE),
+    launcherConfig: path.join(binDir, 'launcher-config.json'),
+    buildMeta: path.join(binDir, 'launcher-build.json'),
+    shortcutBackup: path.join(pluginRoot, 'state', 'win-launcher-shortcuts.json'),
+    userShortcutsState: path.join(pluginRoot, 'state', 'user-shortcuts.json')
+  };
+}
+
+export function findWindowsCscCompiler({ env = process.env } = {}) {
+  const winDir = env.WINDIR || env.SystemRoot || 'C:\\Windows';
+  const candidates = [
+    path.join(winDir, 'Microsoft.NET', 'Framework64', 'v4.0.30319'),
+    path.join(winDir, 'Microsoft.NET', 'Framework', 'v4.0.30319')
+  ];
+  for (const fxDir of candidates) {
+    const cscPath = path.join(fxDir, 'csc.exe');
+    const wpfDir = path.join(fxDir, 'WPF');
+    if (fs.existsSync(cscPath) && fs.existsSync(path.join(wpfDir, 'PresentationFramework.dll'))) {
+      return { cscPath, fxDir, wpfDir };
+    }
+  }
+  return null;
+}
+
+export function findWindowsRealAntigravityExe({
+  home = os.homedir(),
+  env = process.env,
+  pluginRoot = getDefaultPluginRoot()
+} = {}) {
+  if (process.platform !== 'win32') return null;
+
+  const resDir = findOriginalResourcesDir({ platform: 'win32', home, env, includeBackupOnly: true });
+  if (resDir) {
+    const appRoot = path.resolve(resDir, '..');
+    for (const exeName of ['Antigravity.exe', 'Antigravity IDE.exe']) {
+      const candidate = path.join(appRoot, exeName);
+      if (fs.existsSync(candidate)) return candidate;
+    }
   }
 
-  const stateFile = path.join(pluginRoot, 'state', 'user-shortcuts.json');
-  const existingState = readJsonSafe(stateFile) || { created: [] };
+  const { launcherConfig, shortcutBackup } = getWindowsLauncherPaths(pluginRoot);
+  const cfg = readJsonSafe(launcherConfig);
+  if (cfg?.realExePath && fs.existsSync(cfg.realExePath) && !cfg.realExePath.toLowerCase().endsWith(WIN_SPLASH_LAUNCHER_EXE.toLowerCase())) {
+    return cfg.realExePath;
+  }
+
+  const backup = readJsonSafe(shortcutBackup);
+  if (Array.isArray(backup?.items)) {
+    for (const item of backup.items) {
+      if (item?.targetPath && fs.existsSync(item.targetPath) && !item.targetPath.toLowerCase().endsWith(WIN_SPLASH_LAUNCHER_EXE.toLowerCase())) {
+        return item.targetPath;
+      }
+    }
+  }
+
+  const localAppData = env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
+  const programFiles = env.ProgramFiles || 'C:\\Program Files';
+  const programFilesX86 = env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+  const fallbackExes = [
+    path.join(localAppData, 'Programs', 'antigravity', 'Antigravity.exe'),
+    path.join(localAppData, 'Programs', 'Antigravity', 'Antigravity.exe'),
+    path.join(localAppData, 'Programs', 'Antigravity IDE', 'Antigravity IDE.exe'),
+    path.join(localAppData, 'Programs', 'Antigravity IDE', 'Antigravity.exe'),
+    path.join(programFiles, 'Antigravity', 'Antigravity.exe'),
+    path.join(programFiles, 'Antigravity IDE', 'Antigravity IDE.exe'),
+    path.join(programFilesX86, 'Antigravity', 'Antigravity.exe'),
+    'D:\\soft\\Antigravity IDE\\Antigravity IDE.exe',
+    'D:\\soft\\Antigravity IDE\\Antigravity.exe'
+  ];
+  for (const c of fallbackExes) {
+    if (fs.existsSync(c)) return c;
+  }
+  return null;
+}
+
+export function compileWindowsSplashLauncher({
+  pluginRoot = getDefaultPluginRoot(),
+  realExePath = '',
+  force = false
+} = {}) {
+  if (process.platform !== 'win32') {
+    return { ok: false, reason: 'not_win32' };
+  }
+  const paths = getWindowsLauncherPaths(pluginRoot);
+  if (!fs.existsSync(paths.sourcePath)) {
+    return { ok: false, reason: 'source_missing', sourcePath: paths.sourcePath };
+  }
+
+  const resolvedRealExe = realExePath || findWindowsRealAntigravityExe({ pluginRoot }) || '';
+  fs.mkdirSync(paths.binDir, { recursive: true });
+  writeJsonAtomic(paths.launcherConfig, {
+    realExePath: resolvedRealExe,
+    pluginRoot
+  });
+
+  const srcText = fs.readFileSync(paths.sourcePath, 'utf8');
+  const srcSha256 = crypto.createHash('sha256').update(srcText).digest('hex');
+  const existingMeta = readJsonSafe(paths.buildMeta);
+  if (!force && fs.existsSync(paths.launcherExe) && existingMeta?.sha256 === srcSha256) {
+    return { ok: true, cached: true, launcherExe: paths.launcherExe, realExePath: resolvedRealExe };
+  }
+
+  const compiler = findWindowsCscCompiler();
+  if (!compiler) {
+    return { ok: false, reason: 'csc_not_found' };
+  }
+
+  const tmpOut = path.join(paths.binDir, `AntigravitySkinLauncher.tmp.${process.pid}.${Date.now()}.exe`);
+  try {
+    const args = [
+      '/nologo',
+      '/target:winexe',
+      '/utf8output',
+      '/optimize+',
+      `/out:${tmpOut}`,
+      `/r:${path.join(compiler.wpfDir, 'PresentationFramework.dll')}`,
+      `/r:${path.join(compiler.wpfDir, 'PresentationCore.dll')}`,
+      `/r:${path.join(compiler.wpfDir, 'WindowsBase.dll')}`,
+      '/r:System.Xaml.dll',
+      '/r:System.Web.Extensions.dll',
+      paths.sourcePath
+    ];
+    execFileSync(compiler.cscPath, args, {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 30000
+    });
+    if (!fs.existsSync(tmpOut)) {
+      return { ok: false, reason: 'compile_no_output' };
+    }
+    try {
+      fs.renameSync(tmpOut, paths.launcherExe);
+    } catch (_) {
+      fs.copyFileSync(tmpOut, paths.launcherExe);
+      try { fs.unlinkSync(tmpOut); } catch (__) {}
+    }
+    writeJsonAtomic(paths.buildMeta, {
+      sha256: srcSha256,
+      builtAt: new Date().toISOString(),
+      cscPath: compiler.cscPath
+    });
+    return { ok: true, cached: false, launcherExe: paths.launcherExe, realExePath: resolvedRealExe };
+  } catch (err) {
+    try { if (fs.existsSync(tmpOut)) fs.unlinkSync(tmpOut); } catch (_) {}
+    if (fs.existsSync(paths.launcherExe)) {
+      return { ok: true, cached: true, fallbackExisting: true, launcherExe: paths.launcherExe, realExePath: resolvedRealExe, warn: err.message };
+    }
+    return { ok: false, reason: 'compile_failed', error: err.message };
+  }
+}
+
+export function patchWindowsShortcuts({
+  pluginRoot = getDefaultPluginRoot(),
+  useSplashLauncher
+} = {}) {
+  if (process.platform !== 'win32') {
+    return { ok: true, updated: 0, userCreated: 0, skippedReadOnly: 0, launcherMode: false };
+  }
+
+  const pluginCfg = readJsonSafe(path.join(pluginRoot, 'config', 'config.json')) || {};
+  const shouldUseLauncher = typeof useSplashLauncher === 'boolean'
+    ? useSplashLauncher
+    : !(pluginCfg?.features?.kernelInjection === true);
+
+  const paths = getWindowsLauncherPaths(pluginRoot);
+  const existingUserState = readJsonSafe(paths.userShortcutsState) || { created: [] };
+  const existingBackup = readJsonSafe(paths.shortcutBackup) || { items: [] };
+  let realExePath = findWindowsRealAntigravityExe({ pluginRoot }) || '';
+
+  let launcherExe = '';
+  let launcherCompileInfo = null;
+  if (shouldUseLauncher) {
+    launcherCompileInfo = compileWindowsSplashLauncher({ pluginRoot, realExePath });
+    if (launcherCompileInfo.ok && launcherCompileInfo.launcherExe && fs.existsSync(launcherCompileInfo.launcherExe)) {
+      launcherExe = launcherCompileInfo.launcherExe;
+      if (launcherCompileInfo.realExePath) realExePath = launcherCompileInfo.realExePath;
+    }
+  }
+
+  const backupJson = JSON.stringify(Array.isArray(existingBackup.items) ? existingBackup.items : []);
   const psScript = `
 $ErrorActionPreference = 'SilentlyContinue'
 $wsh = New-Object -ComObject WScript.Shell
@@ -221,27 +405,114 @@ $commonDesktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
 $commonPrograms = [Environment]::GetFolderPath('CommonPrograms')
 $taskbar = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar'
 
+$launcherExe = '${launcherExe.replace(/'/g, "''")}'
+$realExeFallback = '${realExePath.replace(/'/g, "''")}'
+$useLauncher = ${launcherExe ? '$true' : '$false'}
+
+$backupMap = @{}
+try {
+  $prevBackups = ConvertFrom-Json '${backupJson.replace(/'/g, "''")}'
+  foreach ($b in $prevBackups) {
+    if ($b -and $b.path) { $backupMap[$b.path.ToLower()] = $b }
+  }
+} catch {}
+
 $dirs = @($userDesktop, $userPrograms, $commonDesktop, $commonPrograms, $taskbar) | Where-Object { $_ -and (Test-Path $_) }
 $updated = 0
+$alreadyOk = 0
 $skippedReadOnly = 0
 $readOnlyTargets = New-Object System.Collections.Generic.List[string]
+$newBackups = New-Object System.Collections.Generic.List[object]
 
 foreach ($d in $dirs) {
   Get-ChildItem -Path $d -Filter "*Antigravity*.lnk" -Recurse | ForEach-Object {
     try {
-      $sc = $wsh.CreateShortcut($_.FullName)
-      if ($sc.TargetPath -and $sc.TargetPath.ToLower().Contains("antigravity")) {
-        if ($sc.Arguments -notmatch "remote-debugging-port") {
-          $sc.Arguments = ($sc.Arguments + " --remote-debugging-port=0").Trim()
+      $lnkFull = $_.FullName
+      $sc = $wsh.CreateShortcut($lnkFull)
+      $curTarget = if ($sc.TargetPath) { $sc.TargetPath } else { "" }
+      $isAlreadyLauncher = $launcherExe -and ($curTarget.ToLower() -eq $launcherExe.ToLower())
+      $isAntigravityTarget = $curTarget.ToLower().Contains("antigravity")
+
+      if (-not $isAlreadyLauncher -and -not $isAntigravityTarget) { return }
+
+      if ($useLauncher) {
+        $origTarget = $curTarget
+        if ($isAlreadyLauncher) {
+          $b = $backupMap[$lnkFull.ToLower()]
+          if ($b -and $b.targetPath) { $origTarget = $b.targetPath }
+          elseif ($realExeFallback) { $origTarget = $realExeFallback }
+        }
+        $needSave = $false
+        if (-not $isAlreadyLauncher) {
+          if (-not $backupMap.ContainsKey($lnkFull.ToLower())) {
+            $newBackups.Add([PSCustomObject]@{
+              path = $lnkFull
+              targetPath = $curTarget
+              arguments = if ($sc.Arguments) { $sc.Arguments } else { "" }
+              workingDirectory = if ($sc.WorkingDirectory) { $sc.WorkingDirectory } else { "" }
+              iconLocation = if ($sc.IconLocation) { $sc.IconLocation } else { "" }
+            })
+          }
+          $sc.TargetPath = $launcherExe
+          $needSave = $true
+        }
+        $cleanedArgs = if ($sc.Arguments) { ($sc.Arguments -replace "\\s*--remote-debugging-port=\\d+", "").Trim() } else { "" }
+        if ($sc.Arguments -ne $cleanedArgs) {
+          $sc.Arguments = $cleanedArgs
+          $needSave = $true
+        }
+        if ($origTarget -and (Test-Path $origTarget)) {
+          $expectedDir = Split-Path -Parent $origTarget
+          $expectedIcon = "$origTarget,0"
+          if ($sc.WorkingDirectory -ne $expectedDir) { $sc.WorkingDirectory = $expectedDir; $needSave = $true }
+          if (-not $sc.IconLocation -or $sc.IconLocation.ToLower().Contains("antigravityskinlauncher")) {
+            $sc.IconLocation = $expectedIcon
+            $needSave = $true
+          }
+        }
+        if ($needSave) {
           try {
             $sc.Save()
             $updated++
           } catch {
             $skippedReadOnly++
-            if (-not $readOnlyTargets.Contains($sc.TargetPath)) {
-              $readOnlyTargets.Add($sc.TargetPath)
+            $roTarget = if ($origTarget -and (Test-Path $origTarget)) { $origTarget } else { $realExeFallback }
+            if ($roTarget -and -not $readOnlyTargets.Contains($roTarget)) {
+              $readOnlyTargets.Add($roTarget)
             }
           }
+        } elseif ($isAlreadyLauncher) {
+          $alreadyOk++
+        }
+      } else {
+        # 直连官方 exe 模式（例如内核注入模式）：若曾替换成 launcher，先还原再确保带 --remote-debugging-port=0
+        $needSave = $false
+        if ($isAlreadyLauncher -or $curTarget.ToLower().EndsWith("antigravityskinlauncher.exe")) {
+          $b = $backupMap[$lnkFull.ToLower()]
+          $restoreTarget = if ($b -and $b.targetPath -and (Test-Path $b.targetPath)) { $b.targetPath } else { $realExeFallback }
+          if ($restoreTarget) {
+            $sc.TargetPath = $restoreTarget
+            $sc.WorkingDirectory = Split-Path -Parent $restoreTarget
+            if ($b -and $b.iconLocation) { $sc.IconLocation = $b.iconLocation } else { $sc.IconLocation = "$restoreTarget,0" }
+            $needSave = $true
+          }
+        }
+        if ($sc.Arguments -notmatch "remote-debugging-port") {
+          $sc.Arguments = ($sc.Arguments + " --remote-debugging-port=0").Trim()
+          $needSave = $true
+        }
+        if ($needSave) {
+          try {
+            $sc.Save()
+            $updated++
+          } catch {
+            $skippedReadOnly++
+            if ($curTarget -and -not $readOnlyTargets.Contains($curTarget)) {
+              $readOnlyTargets.Add($curTarget)
+            }
+          }
+        } else {
+          $alreadyOk++
         }
       }
     } catch {}
@@ -249,7 +520,8 @@ foreach ($d in $dirs) {
 }
 
 $userCreated = New-Object System.Collections.Generic.List[string]
-foreach ($targetExe in $readOnlyTargets) {
+$fallbackTargets = if ($readOnlyTargets.Count -gt 0) { $readOnlyTargets } elseif ($updated -eq 0 -and $alreadyOk -eq 0 -and $realExeFallback -and (Test-Path $realExeFallback)) { @($realExeFallback) } else { @() }
+foreach ($targetExe in $fallbackTargets) {
   if ($targetExe -and (Test-Path $targetExe)) {
     foreach ($uDir in @($userDesktop, $userPrograms)) {
       if ($uDir -and (Test-Path $uDir)) {
@@ -257,8 +529,13 @@ foreach ($targetExe in $readOnlyTargets) {
         if (-not (Test-Path $lnkPath)) {
           try {
             $sc = $wsh.CreateShortcut($lnkPath)
-            $sc.TargetPath = $targetExe
-            $sc.Arguments = "--remote-debugging-port=0"
+            if ($useLauncher) {
+              $sc.TargetPath = $launcherExe
+              $sc.Arguments = ""
+            } else {
+              $sc.TargetPath = $targetExe
+              $sc.Arguments = "--remote-debugging-port=0"
+            }
             $sc.WorkingDirectory = Split-Path -Parent $targetExe
             $sc.IconLocation = "$targetExe,0"
             $sc.Description = "Antigravity Skin Launcher"
@@ -271,36 +548,57 @@ foreach ($targetExe in $readOnlyTargets) {
   }
 }
 
-@{
+[PSCustomObject]@{
   updated = $updated
+  alreadyOk = $alreadyOk
   skippedReadOnly = $skippedReadOnly
-  created = @($userCreated)
-} | ConvertTo-Json -Compress
+  created = $userCreated.ToArray()
+  backups = $newBackups.ToArray()
+} | ConvertTo-Json -Depth 4 -Compress
 `;
   try {
     const out = runPowerShellScript(psScript);
-    const res = out ? JSON.parse(out) : { updated: 0, skippedReadOnly: 0, created: [] };
+    const res = out ? JSON.parse(out) : { updated: 0, skippedReadOnly: 0, created: [], backups: [] };
     const createdList = Array.isArray(res.created) ? res.created : (res.created ? [res.created] : []);
     if (createdList.length > 0) {
-      const merged = Array.from(new Set([...(existingState.created || []), ...createdList]));
-      writeJsonAtomic(stateFile, { created: merged });
+      const merged = Array.from(new Set([...(existingUserState.created || []), ...createdList]));
+      writeJsonAtomic(paths.userShortcutsState, { created: merged });
+    }
+    const newBackups = Array.isArray(res.backups) ? res.backups : (res.backups ? [res.backups] : []);
+    if (newBackups.length > 0) {
+      const byPath = new Map();
+      for (const item of (existingBackup.items || [])) {
+        if (item?.path) byPath.set(item.path.toLowerCase(), item);
+      }
+      for (const item of newBackups) {
+        if (item?.path && !byPath.has(item.path.toLowerCase())) {
+          byPath.set(item.path.toLowerCase(), item);
+        }
+      }
+      writeJsonAtomic(paths.shortcutBackup, { items: Array.from(byPath.values()) });
     }
     return {
       ok: true,
+      launcherMode: !!launcherExe,
+      launcherExe: launcherExe || '',
+      launcherFallbackReason: !shouldUseLauncher ? 'disabled' : (launcherCompileInfo?.reason || ''),
       updated: Number(res.updated) || 0,
       skippedReadOnly: Number(res.skippedReadOnly) || 0,
       userCreated: createdList.length
     };
   } catch (err) {
-    return { ok: false, updated: 0, userCreated: 0, skippedReadOnly: 0, error: err.message };
+    return { ok: false, updated: 0, userCreated: 0, skippedReadOnly: 0, launcherMode: false, error: err.message };
   }
 }
 
-export function restoreWindowsShortcuts({ pluginRoot = getDefaultPluginRoot() } = {}) {
+export function restoreWindowsShortcuts({ pluginRoot = getDefaultPluginRoot(), removeLauncher = false } = {}) {
   if (process.platform !== 'win32') return { ok: true, cleaned: 0 };
-  const stateFile = path.join(pluginRoot, 'state', 'user-shortcuts.json');
-  const existingState = readJsonSafe(stateFile) || { created: [] };
+  const paths = getWindowsLauncherPaths(pluginRoot);
+  const existingState = readJsonSafe(paths.userShortcutsState) || { created: [] };
+  const existingBackup = readJsonSafe(paths.shortcutBackup) || { items: [] };
+  const realExeFallback = findWindowsRealAntigravityExe({ pluginRoot }) || '';
   const createdJson = JSON.stringify(Array.isArray(existingState.created) ? existingState.created : []);
+  const backupJson = JSON.stringify(Array.isArray(existingBackup.items) ? existingBackup.items : []);
   const psScript = `
 $ErrorActionPreference = 'SilentlyContinue'
 $wsh = New-Object -ComObject WScript.Shell
@@ -310,14 +608,43 @@ $commonDesktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
 $commonPrograms = [Environment]::GetFolderPath('CommonPrograms')
 $taskbar = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar'
 $dirs = @($userDesktop, $userPrograms, $commonDesktop, $commonPrograms, $taskbar) | Where-Object { $_ -and (Test-Path $_) }
+$realExeFallback = '${realExeFallback.replace(/'/g, "''")}'
 $cleaned = 0
+
+$backupMap = @{}
+try {
+  $prevBackups = ConvertFrom-Json '${backupJson.replace(/'/g, "''")}'
+  foreach ($b in $prevBackups) {
+    if ($b -and $b.path) { $backupMap[$b.path.ToLower()] = $b }
+  }
+} catch {}
 
 foreach ($d in $dirs) {
   Get-ChildItem -Path $d -Filter "*Antigravity*.lnk" -Recurse | ForEach-Object {
     try {
-      $sc = $wsh.CreateShortcut($_.FullName)
+      $lnkFull = $_.FullName
+      $sc = $wsh.CreateShortcut($lnkFull)
+      $curTarget = if ($sc.TargetPath) { $sc.TargetPath } else { "" }
+      $needSave = $false
+
+      if ($curTarget.ToLower().EndsWith("antigravityskinlauncher.exe")) {
+        $b = $backupMap[$lnkFull.ToLower()]
+        $origTarget = if ($b -and $b.targetPath) { $b.targetPath } else { $realExeFallback }
+        if ($origTarget) {
+          $sc.TargetPath = $origTarget
+          if ($b -and $b.workingDirectory) { $sc.WorkingDirectory = $b.workingDirectory } else { $sc.WorkingDirectory = Split-Path -Parent $origTarget }
+          if ($b -and $b.iconLocation) { $sc.IconLocation = $b.iconLocation } else { $sc.IconLocation = "$origTarget,0" }
+          if ($b -and $b.arguments -ne $null) { $sc.Arguments = $b.arguments }
+          $needSave = $true
+        }
+      }
+
       if ($sc.Arguments -and $sc.Arguments -match "--remote-debugging-port=\\d+") {
         $sc.Arguments = ($sc.Arguments -replace "\\s*--remote-debugging-port=\\d+", "").Trim()
+        $needSave = $true
+      }
+
+      if ($needSave) {
         $sc.Save()
         $cleaned++
       }
@@ -335,7 +662,13 @@ $cleaned
 `;
   try {
     const out = runPowerShellScript(psScript);
-    try { if (fs.existsSync(stateFile)) fs.unlinkSync(stateFile); } catch (_) {}
+    try { if (fs.existsSync(paths.userShortcutsState)) fs.unlinkSync(paths.userShortcutsState); } catch (_) {}
+    try { if (fs.existsSync(paths.shortcutBackup)) fs.unlinkSync(paths.shortcutBackup); } catch (_) {}
+    if (removeLauncher) {
+      for (const f of [paths.launcherExe, paths.launcherConfig, paths.buildMeta]) {
+        try { if (fs.existsSync(f)) fs.unlinkSync(f); } catch (_) {}
+      }
+    }
     return { ok: true, cleaned: parseInt(out, 10) || 0 };
   } catch (err) {
     return { ok: false, cleaned: 0, error: err.message };

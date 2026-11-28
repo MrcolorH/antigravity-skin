@@ -65,13 +65,14 @@ const SELF_HEAL_STATE_FILE = path.join(PLUGIN_ROOT, 'state', 'boot-patch.json');
 const MAC_SPLASH_STATE_FILE = path.join(os.homedir(), '.gemini', 'antigravity', 'sidecar_data', 'antigravity-skin', 'launcher-splash-state.json');
 let __bootPatchCache = { at: 0, value: null };
 let __signatureCache = { at: 0, key: '', value: null };
+let __restoreInProgressUntil = 0;
 
-function readActiveMacLauncherSplashState() {
-  if (process.platform !== 'darwin') return null;
+function readActiveLauncherSplashEntry() {
+  if (process.platform !== 'darwin' && process.platform !== 'win32') return null;
   try {
     if (!fs.existsSync(MAC_SPLASH_STATE_FILE)) return null;
     const data = JSON.parse(fs.readFileSync(MAC_SPLASH_STATE_FILE, 'utf8'));
-    if (!data || !data.bootHandledByLauncher || data.ready) return null;
+    if (!data || data.ready) return null;
     const ageMs = Date.now() - Number(data.startedAt || 0);
     if (!Number.isFinite(ageMs) || ageMs < 0 || ageMs > 60000) return null;
     if (Number.isInteger(data.launcherPid) && data.launcherPid > 0) {
@@ -83,8 +84,14 @@ function readActiveMacLauncherSplashState() {
   }
 }
 
+function readActiveMacLauncherSplashState() {
+  const data = readActiveLauncherSplashEntry();
+  if (!data || !data.bootHandledByLauncher) return null;
+  return data;
+}
+
 function markMacLauncherSplashReady() {
-  if (process.platform !== 'darwin') return;
+  if (process.platform !== 'darwin' && process.platform !== 'win32') return;
   try {
     if (!fs.existsSync(MAC_SPLASH_STATE_FILE)) return;
     const data = JSON.parse(fs.readFileSync(MAC_SPLASH_STATE_FILE, 'utf8'));
@@ -98,8 +105,28 @@ function markMacLauncherSplashReady() {
 }
 
 async function notifyMacLauncherSplashReadyAfterPaint(send, cfg) {
-  if (process.platform !== 'darwin') return;
-  if (!readActiveMacLauncherSplashState()) return;
+  if (process.platform !== 'darwin' && process.platform !== 'win32') return;
+  const entry = readActiveLauncherSplashEntry();
+  if (!entry || (!entry.bootHandledByLauncher && !entry.splashMaskOnly)) return;
+  if (entry.splashMaskOnly) {
+    if (typeof send === 'function') {
+      const deadline = Date.now() + 1800;
+      while (Date.now() < deadline) {
+        try {
+          const res = await send('Runtime.evaluate', {
+            expression: `Boolean(document.getElementById('agy-boot-overlay') || document.getElementById('agy-macos-anti-flash'))`,
+            returnByValue: true
+          });
+          if (res?.result?.value === true) break;
+        } catch (_) {
+          break;
+        }
+        await new Promise(r => setTimeout(r, 80));
+      }
+    }
+    markMacLauncherSplashReady();
+    return;
+  }
   const needWall = isWallpaperSkinActive(cfg);
   if (needWall && typeof send === 'function') {
     const deadline = Date.now() + 2400;
@@ -215,7 +242,7 @@ function getBootPatchStatus(force = false) {
   try { healState = JSON.parse(fs.readFileSync(SELF_HEAL_STATE_FILE, 'utf8')); } catch (_) {}
 
   const cfg = readConfig();
-  const kernelInjection = cfg?.features?.kernelInjection === true;
+  let kernelInjection = cfg?.features?.kernelInjection === true;
   const macLauncherMode = normalizeMacLauncherMode(cfg?.features?.macLauncherMode);
 
   const resourcesDir = locateAntigravityResources();
@@ -227,6 +254,14 @@ function getBootPatchStatus(force = false) {
     const st = detectAsarPatchState(asarPath, readFileRaw);
     patched = st.bootMarkerPresent;
     hasRemoteDebugSwitch = st.hasRemoteDebugSwitch;
+  }
+  if (patched && !kernelInjection && Date.now() > __restoreInProgressUntil) {
+    kernelInjection = true;
+    try {
+      cfg.features = cfg.features || {};
+      cfg.features.kernelInjection = true;
+      writeJsonAtomic(CONFIG_FILE, cfg);
+    } catch (_) {}
   }
   const cdpAvailable = fs.existsSync(getDevToolsPortPath());
   const fullyPatched = patched && (hasRemoteDebugSwitch || cdpAvailable);
@@ -1648,6 +1683,8 @@ const server = http.createServer((req, res) => {
       return;
     }
 
+    __restoreInProgressUntil = 0;
+
     try {
       const cfg = readConfig();
       cfg.features = cfg.features || {};
@@ -1706,6 +1743,8 @@ const server = http.createServer((req, res) => {
       return;
     }
 
+    __restoreInProgressUntil = Date.now() + 20000;
+
     try {
       const cfg = readConfig();
       cfg.features = cfg.features || {};
@@ -1746,13 +1785,30 @@ const server = http.createServer((req, res) => {
       try {
         const { nodeBin, env: cleanEnv } = resolvePatchNodeAndEnv();
         if (process.platform === 'win32') {
-          const child = spawn(nodeBin, [restoreScript, '--from-plugin', '--detached-worker', '--delay-ms=800'], {
-            cwd: PLUGIN_ROOT,
-            detached: true,
-            stdio: 'ignore',
-            env: { ...cleanEnv, __AGY_DETACHED_PATCHER: '1' }
-          });
-          child.unref();
+          let spawnedViaWmi = false;
+          try {
+            const cmdLine = `"${nodeBin}" "${restoreScript}" --from-plugin --detached-worker --delay-ms=900`;
+            const psCmd = `Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${cmdLine.replace(/'/g, "''")}'; CurrentDirectory = '${PLUGIN_ROOT.replace(/'/g, "''")}' } | Out-Null`;
+            execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psCmd], {
+              cwd: PLUGIN_ROOT,
+              env: cleanEnv,
+              windowsHide: true,
+              stdio: 'ignore',
+              timeout: 4000
+            });
+            spawnedViaWmi = true;
+          } catch (_) {}
+
+          if (!spawnedViaWmi) {
+            const child = spawn(nodeBin, [restoreScript, '--from-plugin', '--detached-worker', '--delay-ms=900'], {
+              cwd: PLUGIN_ROOT,
+              detached: true,
+              windowsHide: true,
+              stdio: 'ignore',
+              env: { ...cleanEnv, __AGY_DETACHED_PATCHER: '1' }
+            });
+            child.unref();
+          }
         } else {
           const child = spawn(nodeBin, [restoreScript, '--from-plugin', '--from-host'], {
             cwd: PLUGIN_ROOT,

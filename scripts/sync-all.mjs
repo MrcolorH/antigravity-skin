@@ -36,6 +36,7 @@ const filesToSync = [
   'provisionSplash.js',
   'scripts/platform-host.mjs',
   'scripts/mac-splash-launcher.swift',
+  'scripts/win-splash-launcher.cs',
   'scripts/patch-boot-overlay.mjs',
   'scripts/restore-boot-overlay.mjs',
   'scripts/self-heal.mjs',

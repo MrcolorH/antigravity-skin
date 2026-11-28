@@ -43,9 +43,24 @@ function isWallpaperSkinActive(cfg) {
   return dw.enabled === true && hasValidWallpaperSource(dw);
 }
 
+function hasActiveNativeLauncherSplash() {
+  try {
+    const statePath = path.join(os.homedir(), ".gemini", "antigravity", "sidecar_data", "antigravity-skin", "launcher-splash-state.json");
+    if (!fs.existsSync(statePath)) return false;
+    const data = JSON.parse(fs.readFileSync(statePath, "utf8"));
+    if (!data || !data.bootHandledByLauncher || data.ready) return false;
+    const age = Date.now() - Number(data.startedAt || 0);
+    return Number.isFinite(age) && age >= 0 && age <= 60000;
+  } catch (_) {
+    return false;
+  }
+}
+
 function isBootActiveEffective(cfg) {
   if (!cfg || cfg.enabled === false) return false;
   const f = cfg.features || {};
+  if (f.kernelInjection === false) return false;
+  if (hasActiveNativeLauncherSplash()) return false;
   return f.themeStyles !== false && f.bootAnimation === true;
 }
 

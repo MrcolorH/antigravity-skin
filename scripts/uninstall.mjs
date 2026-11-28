@@ -29,13 +29,14 @@ const unregisterScript = fs.existsSync(path.join(targetPluginDir, 'scripts', 're
   ? path.join(targetPluginDir, 'scripts', 'register-self-heal.mjs')
   : path.join(PROJECT_ROOT, 'scripts', 'register-self-heal.mjs');
 if (process.platform === 'win32') {
+  try { execSync('taskkill /F /IM AntigravitySkinLauncher.exe /T', { stdio: 'ignore' }); } catch (_) {}
   if (fs.existsSync(unregisterScript)) {
     try {
       execSync(`"${process.execPath}" "${unregisterScript}" --unregister`, { stdio: 'inherit' });
     } catch (_) {}
   }
   try {
-    restoreWindowsShortcuts({ pluginRoot: targetPluginDir });
+    restoreWindowsShortcuts({ pluginRoot: targetPluginDir, removeLauncher: true });
   } catch (_) {}
 }
 

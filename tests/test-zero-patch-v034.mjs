@@ -23,7 +23,11 @@ import {
   buildMacLauncherInfoPlist,
   buildMacAgentLaunchPlist,
   resolveMacLaunchTarget,
-  parseMacCodesignOutput
+  parseMacCodesignOutput,
+  WIN_SPLASH_LAUNCHER_EXE,
+  getWindowsLauncherPaths,
+  findWindowsCscCompiler,
+  compileWindowsSplashLauncher
 } from '../scripts/platform-host.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -301,6 +305,8 @@ test('v0.3.4: Sidecar panel uses inline confirmation (no confirm/alert) & expose
   assert.ok(swiftSrc.includes('M144.248 149.062'));
   assert.ok(swiftSrc.includes('CGWindowListCopyWindowInfo'));
   assert.ok(swiftSrc.includes('edgePadding'));
+  assert.ok(swiftSrc.includes('isInjectedHostApp'));
+  assert.ok(swiftSrc.includes('agy-video-boot-host'));
 
   const platformSrc = readText('scripts/platform-host.mjs');
   assert.ok(platformSrc.includes('pinMacLauncherToDock'));
@@ -335,8 +341,49 @@ test('v0.3.4: Sidecar panel uses inline confirmation (no confirm/alert) & expose
     'scripts/platform-host.mjs',
     'scripts/self-heal.mjs',
     'sidecars/panel/compat/platform.mjs',
-    'sidecars/panel/compat/runtime-ui.mjs'
+    'sidecars/panel/compat/runtime-ui.mjs',
+    'scripts/win-splash-launcher.cs'
   ]) {
     assert.ok(syncSrc.includes(requiredFile), `sync-all.mjs must include ${requiredFile}`);
+  }
+});
+
+test('win32: Windows native splash launcher contract and local csc compilation', () => {
+  const csSrc = readText('scripts/win-splash-launcher.cs');
+  assert.ok(csSrc.includes('WS_EX_TOOLWINDOW'));
+  assert.ok(csSrc.includes('WS_EX_NOACTIVATE'));
+  assert.ok(csSrc.includes('DWMWA_EXTENDED_FRAME_BOUNDS'));
+  assert.ok(csSrc.includes('launcher-splash-state.json'));
+  assert.ok(csSrc.includes('window_state.json'));
+  assert.ok(csSrc.includes('--remote-debugging-port=0'));
+  assert.ok(csSrc.includes('M144.248 149.062'));
+  assert.ok(csSrc.includes('IsAsarKernelInjected'));
+  assert.ok(csSrc.includes('agy-video-boot-host'));
+
+  const skinSrc = readText('sidecars/skin-engine/main.mjs');
+  assert.ok(skinSrc.includes("process.platform !== 'darwin' && process.platform !== 'win32'"));
+  assert.ok(skinSrc.includes('splashMaskOnly'));
+
+  if (process.platform === 'win32') {
+    const compiler = findWindowsCscCompiler();
+    assert.ok(compiler && fs.existsSync(compiler.cscPath), 'csc.exe should be available on Windows');
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-win-launcher-'));
+    try {
+      const fakeExe = path.join(tmpRoot, 'Antigravity.exe');
+      fs.writeFileSync(fakeExe, 'fake', 'utf8');
+      const res1 = compileWindowsSplashLauncher({ pluginRoot: tmpRoot, realExePath: fakeExe, force: true });
+      assert.equal(res1.ok, true, `compile failed: ${res1.reason || res1.error}`);
+      assert.equal(res1.cached, false);
+      assert.ok(fs.existsSync(res1.launcherExe));
+      assert.ok(path.basename(res1.launcherExe) === WIN_SPLASH_LAUNCHER_EXE);
+      const cfg = readJsonSafe(getWindowsLauncherPaths(tmpRoot).launcherConfig);
+      assert.equal(cfg.realExePath, fakeExe);
+
+      const res2 = compileWindowsSplashLauncher({ pluginRoot: tmpRoot, realExePath: fakeExe });
+      assert.equal(res2.ok, true);
+      assert.equal(res2.cached, true);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
   }
 });

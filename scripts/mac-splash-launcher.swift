@@ -219,9 +219,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
       return
     }
 
+    // Kernel-injected client already embeds native loadingOverlay — launch directly with zero launcher splash
+    if isInjectedHostApp(appURL: realURL) {
+      forwardToRunningApp()
+      return
+    }
+
     prepareAndShowSplashFromConfig()
     launchRealAppInBackground(realURL: realURL)
     startReadinessPolling()
+  }
+
+  private func isInjectedHostApp(appURL: URL?) -> Bool {
+    let cfg = readPluginConfig()
+    let features = (cfg["features"] as? [String: Any]) ?? [:]
+    if (features["kernelInjection"] as? Bool) == true { return true }
+    guard let targetURL = appURL ?? findRealAppURL() else { return false }
+    let asarURL = targetURL.appendingPathComponent("Contents/Resources/app.asar")
+    guard FileManager.default.fileExists(atPath: asarURL.path),
+          let data = try? Data(contentsOf: asarURL, options: .mappedIfSafe),
+          let marker = "agy-video-boot-host".data(using: .utf8) else {
+      return false
+    }
+    return data.range(of: marker) != nil
   }
 
   private func readPluginConfig() -> [String: Any] {
@@ -736,9 +756,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     let args = readProcessArgs(pid: pid)
     if args.contains(where: { $0.hasPrefix("--type=") }) { return }
 
-    let cfg = readPluginConfig()
-    let features = (cfg["features"] as? [String: Any]) ?? [:]
-    if (features["kernelInjection"] as? Bool) == true { return }
+    if isInjectedHostApp(appURL: app.bundleURL) { return }
 
     // Ignore secondary spawns if another main Antigravity process is already running cleanly
     if runningRealAntigravity(excludingPid: pid) != nil { return }

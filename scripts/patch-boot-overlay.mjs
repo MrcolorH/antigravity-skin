@@ -8,6 +8,7 @@ import {
   findMacOriginalAppBundle,
   resolveMacLaunchTarget,
   updateKernelInjectionConfig,
+  patchWindowsShortcuts,
   getDefaultPluginRoot,
   runPowerShellScript
 } from './platform-host.mjs';
@@ -381,10 +382,13 @@ try {
     try {
       const pluginRoot = resolvePluginRootDir();
       updateKernelInjectionConfig(true, pluginRoot);
-      if (process.platform === 'win32' && process.env.SELF_HEAL !== '1') {
-        const regScript = path.join(pluginRoot, 'scripts', 'register-self-heal.mjs');
-        if (fs.existsSync(regScript)) {
-          execSync(`"${process.execPath}" "${regScript}"`, { stdio: 'ignore' });
+      if (process.platform === 'win32') {
+        try { patchWindowsShortcuts({ pluginRoot, useSplashLauncher: false }); } catch (_) {}
+        if (process.env.SELF_HEAL !== '1') {
+          const regScript = path.join(pluginRoot, 'scripts', 'register-self-heal.mjs');
+          if (fs.existsSync(regScript)) {
+            execSync(`"${process.execPath}" "${regScript}"`, { stdio: 'ignore' });
+          }
         }
       }
     } catch (_) {}
@@ -453,7 +457,7 @@ try {
                 for (const lnk of lnkCandidates) {
                   if (fs.existsSync(lnk)) {
                     const target = runPowerShellScript(`(New-Object -ComObject WScript.Shell).CreateShortcut('${lnk.replace(/'/g, "''")}').TargetPath`);
-                    if (target && fs.existsSync(target)) return target;
+                    if (target && fs.existsSync(target) && !target.toLowerCase().endsWith('antigravityskinlauncher.exe')) return target;
                   }
                 }
               }
