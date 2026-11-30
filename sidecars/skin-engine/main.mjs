@@ -187,10 +187,18 @@ function ensureKernelInjectionSyncedWithHost(cfgObj) {
     try { rawUserCfg = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')); } catch (_) {}
   }
   const hasExplicitField = rawUserCfg && rawUserCfg.features && typeof rawUserCfg.features.kernelInjection === 'boolean';
-  if (!hasExplicitField) {
-    const resDir = locateAntigravityResources();
-    const asarPath = resDir ? path.join(resDir, 'app.asar') : '';
-    const { bootMarkerPresent } = detectAsarPatchState(asarPath, readFileRaw);
+  const resDir = locateAntigravityResources();
+  const asarPath = resDir ? path.join(resDir, 'app.asar') : '';
+  const { bootMarkerPresent } = detectAsarPatchState(asarPath, readFileRaw);
+  const hasBackup = !!(resDir && fs.existsSync(path.join(resDir, 'app.asar.bak')));
+  const isCleanOfficialMac = process.platform === 'darwin'
+    && !!resDir
+    && !bootMarkerPresent
+    && !hasBackup
+    && getClientSignatureCached(false, resDir)?.status === 'official_valid';
+  const isCleanOverwrite = !!resDir && !bootMarkerPresent && !hasBackup && (process.platform !== 'darwin' || isCleanOfficialMac);
+
+  if (!hasExplicitField || (cfgObj.features.kernelInjection === true && isCleanOverwrite)) {
     cfgObj.features.kernelInjection = !!bootMarkerPresent;
     cfgObj.features.macLauncherMode = normalizeMacLauncherMode(cfgObj.features.macLauncherMode);
     writeJsonAtomic(CONFIG_FILE, cfgObj);
@@ -263,7 +271,20 @@ function getBootPatchStatus(force = false) {
       writeJsonAtomic(CONFIG_FILE, cfg);
     } catch (_) {}
   }
+  const hasBackup = !!resourcesDir && fs.existsSync(path.join(resourcesDir, 'app.asar.bak'));
+  const clientSignature = getClientSignatureCached(force, resourcesDir);
   const cdpAvailable = fs.existsSync(getDevToolsPortPath());
+
+  // 若用户已覆盖安装官方原版客户端（无注入标记、无备份、且 macOS 为官方原厂签名），自动同步回零改包模式
+  if (kernelInjection && resourcesDir && !patched && !hasBackup && (process.platform !== 'darwin' || clientSignature?.status === 'official_valid')) {
+    kernelInjection = false;
+    try {
+      cfg.features = cfg.features || {};
+      cfg.features.kernelInjection = false;
+      writeJsonAtomic(CONFIG_FILE, cfg);
+    } catch (_) {}
+  }
+
   const fullyPatched = patched && (hasRemoteDebugSwitch || cdpAvailable);
 
   let state = 'not_installed';
@@ -274,8 +295,6 @@ function getBootPatchStatus(force = false) {
       state = cdpAvailable ? 'ok' : 'cdp_inactive';
     }
   }
-
-  const clientSignature = getClientSignatureCached(force, resourcesDir);
 
   const value = {
     installed: !!resourcesDir,
@@ -288,7 +307,7 @@ function getBootPatchStatus(force = false) {
     mode: kernelInjection ? 'kernel_injection' : 'zero_patch',
     state,
     asarPath,
-    hasBackup: !!resourcesDir && fs.existsSync(path.join(resourcesDir, 'app.asar.bak')),
+    hasBackup,
     pending: kernelInjection && !!(healState && healState.pending),
     deferredReason: (healState && healState.deferredReason) || '',
     lastHealAt: (healState && healState.lastHealAt) || '',
@@ -331,12 +350,12 @@ let __sentinelNotifiedThisSession = false;
 function runBootPatchSentinel(httpPort) {
   if (process.platform !== 'win32' && process.platform !== 'darwin') return;
   const cfg = ensureKernelInjectionSyncedWithHost(readConfig());
-  const kernelInjection = cfg?.features?.kernelInjection === true;
   if (process.platform === 'darwin') {
     try { syncMacManualReinstallIfNeeded({ isInsideHost: true }); } catch (_) {}
   }
 
   const status = getBootPatchStatus(true);
+  const kernelInjection = status.kernelInjection === true;
   const currentVersion = getAntigravityClientVersion(locateAntigravityResources());
   const sentinelFile = path.join(PLUGIN_ROOT, 'state', 'patch-sentinel.json');
   let prev = {};
@@ -1612,8 +1631,9 @@ const server = http.createServer((req, res) => {
     } else if (process.platform === 'darwin') {
       const cfg = readConfig();
       const mode = normalizeMacLauncherMode(cfg?.features?.macLauncherMode);
+      const cdpAvailable = fs.existsSync(getDevToolsPortPath());
       result = setupMacZeroPatchLauncher({ mode, isInsideHost: true });
-      if (result?.deferred === 'inside_host') {
+      if (result?.deferred === 'inside_host' || (result?.ok && !cdpAvailable)) {
         const spawnRes = spawnDetachedMacLauncherWorker({ mode, pluginRoot: PLUGIN_ROOT, delayMs: 1200 });
         result = { ...result, ok: !!spawnRes.ok, relaunching: !!spawnRes.ok };
       }

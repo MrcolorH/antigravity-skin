@@ -260,6 +260,57 @@ html:not([data-pulse-theme="light"]) body:not(.standalone) .panel-footer {
 .banner-body { display: flex; flex-direction: column; gap: 3px; font-size: 11px; }
 .banner-sub { font-size: 10px; color: var(--pulse-muted); }
 
+.repair-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  margin-bottom: 8px;
+  border-radius: 7px;
+  border: 1px solid var(--pulse-separator);
+  background: var(--pulse-control);
+}
+.repair-progress[hidden] { display: none; }
+.repair-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10px;
+  color: var(--pulse-foreground);
+}
+.repair-progress-pct {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--pulse-muted);
+}
+.repair-progress-track {
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.22);
+  overflow: hidden;
+}
+.repair-progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--pulse-warning, #f59e0b);
+  transition: width 0.28s ease;
+}
+.repair-progress.done .repair-progress-fill { background: var(--pulse-success, #22c55e); }
+.repair-progress.error .repair-progress-fill { background: #ef4444; }
+.repair-steps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 9.5px;
+  color: var(--pulse-muted);
+}
+.repair-step { opacity: 0.55; transition: opacity 0.2s ease, color 0.2s ease; }
+.repair-step.active { opacity: 1; font-weight: 600; color: var(--pulse-foreground); }
+.repair-step.done { opacity: 0.9; color: var(--pulse-success, #22c55e); }
+
 .repair-header-right {
   display: flex;
   align-items: center;

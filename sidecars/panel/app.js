@@ -142,6 +142,15 @@ const TEXTS = {
     repairBtn: '立即修复并重启',
     repairShortcutsBtn: '一键修复快捷方式 / 启动器',
     repairing: '正在执行并准备生效…',
+    step1Short: '1. 检测',
+    step2Short: '2. 修复',
+    step3Short: '3. 生效',
+    stepDetecting: '1/3 检测环境与入口…',
+    stepFixingLauncher: '2/3 配置 / 编译启动器…',
+    stepFixingPatch: '2/3 正在处理内核文件…',
+    stepRelaunching: '3/3 正在重启客户端生效…',
+    stepCompleted: '3/3 修复完成',
+    stepFailed: '执行中断，请查看下方提示',
     repairDone: '指令已执行，请等待客户端重启生效',
     restoreDone: '已切换回零改包纯净启动，正在重启客户端…',
     shortcutsRepairDone: '快捷方式 / 启动器入口已修复并加上调试参数，下次通过快捷方式启动生效。',
@@ -304,6 +313,15 @@ const TEXTS = {
     repairBtn: 'Repair & Restart',
     repairShortcutsBtn: 'Repair Shortcuts / Launcher',
     repairing: 'Working…',
+    step1Short: '1. Check',
+    step2Short: '2. Repair',
+    step3Short: '3. Apply',
+    stepDetecting: '1/3 Checking environment…',
+    stepFixingLauncher: '2/3 Configuring / building launcher…',
+    stepFixingPatch: '2/3 Processing kernel files…',
+    stepRelaunching: '3/3 Restarting client…',
+    stepCompleted: '3/3 Done',
+    stepFailed: 'Interrupted, see message below',
     repairDone: 'Action triggered, waiting for restart…',
     restoreDone: 'Restored official package & switched to Zero-Patch mode, restarting…',
     shortcutsRepairDone: 'Shortcuts / launcher arguments repaired.',
@@ -1011,6 +1029,78 @@ async function refreshAll(silent = false) {
   }
 }
 
+let __repairProgressTimers = [];
+let __repairProgressPct = 0;
+
+function clearRepairProgressTimers() {
+  for (const id of __repairProgressTimers) {
+    clearTimeout(id);
+    clearInterval(id);
+  }
+  __repairProgressTimers = [];
+}
+
+function setRepairProgressUI({ visible = true, step = 1, pct = 15, label = '', status = '' } = {}) {
+  const box = $('repair-progress');
+  if (!box) return;
+  box.hidden = !visible;
+  box.className = 'repair-progress' + (status ? ` ${status}` : '');
+  const lbl = $('repair-progress-label');
+  const pctEl = $('repair-progress-pct');
+  const fill = $('repair-progress-fill');
+  if (lbl && label) lbl.textContent = label;
+  const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+  __repairProgressPct = clamped;
+  if (pctEl) pctEl.textContent = `${clamped}%`;
+  if (fill) fill.style.width = `${clamped}%`;
+
+  const stepTexts = [t('step1Short'), t('step2Short'), t('step3Short')];
+  for (let i = 1; i <= 3; i++) {
+    const el = $(`repair-step-${i}`);
+    if (!el) continue;
+    el.textContent = stepTexts[i - 1];
+    el.className = 'repair-step' + (status === 'done' || i < step ? ' done' : (i === step ? ' active' : ''));
+  }
+}
+
+function startRepairProgress(kind = 'shortcuts') {
+  clearRepairProgressTimers();
+  const step2Label = kind === 'shortcuts' ? t('stepFixingLauncher') : t('stepFixingPatch');
+  setRepairProgressUI({ visible: true, step: 1, pct: 15, label: t('stepDetecting') });
+  __repairProgressTimers.push(setTimeout(() => {
+    setRepairProgressUI({ visible: true, step: 2, pct: 45, label: step2Label });
+    const iv = setInterval(() => {
+      if (__repairProgressPct < 78) {
+        setRepairProgressUI({ visible: true, step: 2, pct: __repairProgressPct + 4, label: step2Label });
+      }
+    }, 450);
+    __repairProgressTimers.push(iv);
+  }, 320));
+}
+
+function finishRepairProgress({ relaunching = false } = {}) {
+  clearRepairProgressTimers();
+  if (relaunching) {
+    setRepairProgressUI({ visible: true, step: 3, pct: 92, label: t('stepRelaunching') });
+    __repairProgressTimers.push(setTimeout(() => {
+      setRepairProgressUI({ visible: true, step: 3, pct: 100, label: t('stepRelaunching'), status: 'done' });
+    }, 700));
+  } else {
+    setRepairProgressUI({ visible: true, step: 3, pct: 100, label: t('stepCompleted'), status: 'done' });
+    __repairProgressTimers.push(setTimeout(() => {
+      setRepairProgressUI({ visible: false });
+    }, 2000));
+  }
+}
+
+function failRepairProgress() {
+  clearRepairProgressTimers();
+  setRepairProgressUI({ visible: true, step: 2, pct: Math.max(20, __repairProgressPct), label: t('stepFailed'), status: 'error' });
+  __repairProgressTimers.push(setTimeout(() => {
+    setRepairProgressUI({ visible: false });
+  }, 3500));
+}
+
 async function triggerRepair(btn, explicitAction) {
   if (!btn) return;
   const action = explicitAction || btn.dataset?.action || ($('patch-repair-banner')?.dataset?.action) || (latestPatchStatus?.kernelInjection ? 'patch' : 'shortcuts');
@@ -1019,24 +1109,29 @@ async function triggerRepair(btn, explicitAction) {
   btn.textContent = t('repairing');
   const fb = $('repair-feedback');
   if (fb) { fb.hidden = false; fb.textContent = ''; }
+  startRepairProgress(action);
   try {
     if (action === 'shortcuts') {
       const res = await apiJson('/api/shortcuts-repair', 'POST');
       if (fb) fb.textContent = res?.relaunching ? t('repairDone') : t('shortcutsRepairDone');
+      finishRepairProgress({ relaunching: !!res?.relaunching });
       if (!res?.relaunching) {
         btn.disabled = false;
         btn.textContent = orig;
         refreshAll(false).catch(() => {});
       }
     } else if (action === 'restore') {
-      await apiJson('/api/patch-restore', 'POST');
+      const res = await apiJson('/api/patch-restore', 'POST');
       if (fb) fb.textContent = t('restoreDone');
+      finishRepairProgress({ relaunching: res?.autoRestart !== false });
     } else {
-      await apiJson('/api/patch-repair', 'POST');
+      const res = await apiJson('/api/patch-repair', 'POST');
       if (fb) fb.textContent = t('repairDone');
+      finishRepairProgress({ relaunching: res?.autoRestart !== false });
     }
   } catch (err) {
     if (fb) fb.textContent = `${t('repairFail')}${err.message}`;
+    failRepairProgress();
     btn.disabled = false;
     btn.textContent = orig;
   }
@@ -1066,18 +1161,22 @@ async function executeModeConfirm() {
   if (okBtn) okBtn.disabled = true;
   if (cancelBtn) cancelBtn.disabled = true;
   if (fb) { fb.hidden = false; fb.textContent = t('repairing'); }
+  startRepairProgress(req.kind === 'mac_launcher_mode' ? 'shortcuts' : 'patch');
   try {
     if (req.kind === 'enable_kernel') {
-      await apiJson('/api/patch-repair', 'POST');
+      const res = await apiJson('/api/patch-repair', 'POST');
       if (fb) fb.textContent = t('repairDone');
+      finishRepairProgress({ relaunching: res?.autoRestart !== false });
     } else if (req.kind === 'disable_kernel') {
-      await apiJson('/api/patch-restore', 'POST');
+      const res = await apiJson('/api/patch-restore', 'POST');
       if (fb) fb.textContent = t('restoreDone');
+      finishRepairProgress({ relaunching: res?.autoRestart !== false });
     } else if (req.kind === 'mac_launcher_mode') {
       const modeRes = await apiJson('/api/mac-launcher-mode', 'POST', { mode: req.value });
       config.features = config.features || {};
       config.features.macLauncherMode = modeRes?.macLauncherMode || req.value;
       if (fb) fb.textContent = modeRes?.relaunching ? t('repairDone') : t('modeSwitchDone');
+      finishRepairProgress({ relaunching: !!modeRes?.relaunching });
       await refreshAll(false).catch(() => {});
     }
     pendingModeConfirm = null;
@@ -1085,6 +1184,7 @@ async function executeModeConfirm() {
     if (box) box.hidden = true;
   } catch (err) {
     if (fb) fb.textContent = `${t('repairFail')}${err.message}`;
+    failRepairProgress();
     cancelModeConfirm();
   } finally {
     if (okBtn) okBtn.disabled = false;
