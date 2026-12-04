@@ -744,6 +744,19 @@ test('7.3 glass-theme.css 覆盖官方 browser-hole 涂刷的实黑底板与渐�
   assert.ok(cssSrc.includes('browser-url-bar'), '底部输入框样式必须避开浏览器地址栏 form');
 });
 
+test('7.4 glass-theme.css 严禁让 gstatic 图标选择器误伤 .agy-home 或 conversation-view 形成整屏磨砂遮罩', () => {
+  const cssSrc = fs.readFileSync(path.join(ROOT, 'client/styles/glass-theme.css'), 'utf8');
+  const cssNoComments = cssSrc.replace(/\/\*[\s\S]*?\*\//g, '');
+  const gstaticIsolateLines = cssNoComments.match(/[^\n]*\.relative\.isolate[^\n]*gstatic\.com[^\n]*/g) || [];
+  assert.ok(gstaticIsolateLines.length > 0, '应存在限定在扩展市场内的降级卡片选择器');
+  for (const line of gstaticIsolateLines) {
+    assert.ok(line.includes('[data-testid="customizations-marketplace"]'),
+      `所有 .relative.isolate + gstatic.com 选择器必须限定在 [data-testid="customizations-marketplace"] 内，否则会误伤主页与会话容器: ${line.trim()}`);
+  }
+  assert.ok(cssNoComments.includes('[data-testid="conversation-view"]') && cssNoComments.includes('.agy-home'),
+    '必须显式保护 .agy-home 与 [data-testid="conversation-view"] 免受遮罩与毛玻璃模糊影响');
+});
+
 // =========================================================================
 // 8. 自定义样式、动态壁纸与开屏动画解耦及原版还原回归测试
 // =========================================================================

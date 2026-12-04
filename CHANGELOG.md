@@ -8,6 +8,8 @@
 
 | 版本 | 发布重点 | 详细说明 |
 | :--- | :--- | :--- |
+| **v0.3.7** | 适配新版 Antigravity（修复主页/会话区因模型图标切换为 `gstatic.com` 引发的整屏磨砂遮罩、完整保留官方下雪动画，并同步更新汉化词典与流式监听跳过防抖优化） | [RELEASE_v0.3.7.md](docs/releases/RELEASE_v0.3.7.md) |
+| **v0.3.6** | 修复覆盖安装官方客户端后内核注入状态残留误判、优化 macOS `agent` 模式「一键修复快捷方式 / 启动器」自动重启闭环，并在侧边栏面板新增紧凑型三步进度条 | [RELEASE_v0.3.6.md](docs/releases/RELEASE_v0.3.6.md) |
 | **v0.3.4** | 核心架构回归「100% 零改包 / 零重签纯净启动」：安装默认不再修改官方 `app.asar` 与 macOS 数字签名，提供 Windows 全路径快捷方式参数注入（含任务栏固定栏与只读目录兜底）及 macOS 轻量单入口启动器；侧边栏面板支持按需开启与一键无损还原可选内核注入，全面加固 OAuth 授权隔离与本地服务/热更新安全校验 | [RELEASE_v0.3.4.md](docs/releases/RELEASE_v0.3.4.md) |
 | **v0.3.3** | 升级插件交互方式：全面收口至「Antigravity Skin」独立侧边栏配置面板，移除原生设置页侵入式注入，集成动态壁纸、场景属性实时调参、素材库与面板交互；同步修复暗色主题下插件展开子菜单外框变浅问题 | [RELEASE_v0.3.3.md](docs/releases/RELEASE_v0.3.3.md) |
 | **v0.3.2** | 修复 Windows 版顶部菜单栏在新版客户端 DOM 结构下残留浅色实底与字色误翻问题，重构「Antigravity Skin」侧边栏配置面板并实现与核心外观配置的实时双向同步 | [RELEASE_v0.3.2.md](docs/releases/RELEASE_v0.3.2.md) |

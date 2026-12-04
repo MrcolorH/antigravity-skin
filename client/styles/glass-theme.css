@@ -159,11 +159,25 @@
         .agy-sheet[data-sheet-inset] [data-main-content-body],
         [data-main-content-body],
         [data-side-panel-body],
-        .agy-inset-shell [data-side-panel-body] {
+        .agy-inset-shell [data-side-panel-body],
+        [data-testid="conversation-view"] {
           --shell-canvas: transparent !important;
           background-color: transparent !important;
           background: transparent !important;
           background-image: none !important;
+        }
+
+        /* 主页与对话根容器严禁被卡片毛玻璃或描边规则误伤，确保底层动态壁纸与下雪动画无遮罩透出 */
+        body[data-agy-theme] .agy-home,
+        .agy-home,
+        [data-testid="conversation-view"] {
+          background-color: transparent !important;
+          background: transparent !important;
+          background-image: none !important;
+          backdrop-filter: none !important;
+          -webkit-backdrop-filter: none !important;
+          border: none !important;
+          box-shadow: none !important;
         }
 
         /* 2.1 穿透修复：官方侧边栏/分栏开启网页（data-has-browser-hole="true"）时，
@@ -4144,8 +4158,10 @@
         }
 
         /* 14.6 自定义页面 (Customizations) 扩展插件卡片：VisionOS 晶莹微透小组件 */
+        /* 注意：必须限定在 customizations-marketplace / customization-card 内，
+           避免更新后的模型选择器 (img[src*="gstatic.com"]) 导致 .agy-home / conversation-view 被误匹配出整屏磨砂遮罩 */
         [data-testid="customization-card"],
-        .relative.isolate:has(img[src*="gstatic.com"]) {
+        [data-testid="customizations-marketplace"] .relative.isolate:has(img[src*="gstatic.com"]) {
           background-color: rgba(255, 255, 255, 0.3) !important;
           background: rgba(255, 255, 255, 0.3) !important;
           backdrop-filter: blur(24px) saturate(180%) !important;
@@ -4156,7 +4172,7 @@
           transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
         }
         [data-testid="customization-card"]:hover,
-        .relative.isolate:has(img[src*="gstatic.com"]):hover {
+        [data-testid="customizations-marketplace"] .relative.isolate:has(img[src*="gstatic.com"]):hover {
           background-color: rgba(255, 255, 255, 0.65) !important;
           background: rgba(255, 255, 255, 0.65) !important;
           border: 1px solid rgba(255, 255, 255, 0.9) !important;
@@ -4189,7 +4205,7 @@
 
         /* 插件 Logo 图标容器微晶底座 */
         [data-testid="customization-card"] div:has(> img),
-        .relative.isolate div:has(> img[src*="gstatic.com"]) {
+        [data-testid="customizations-marketplace"] .relative.isolate div:has(> img[src*="gstatic.com"]) {
           background: rgba(255, 255, 255, 0.65) !important;
           backdrop-filter: blur(12px) !important;
           -webkit-backdrop-filter: blur(12px) !important;
@@ -4201,8 +4217,8 @@
 
         .theme-dark [data-testid="customization-card"],
         .dark [data-testid="customization-card"],
-        .theme-dark .relative.isolate:has(img[src*="gstatic.com"]),
-        .dark .relative.isolate:has(img[src*="gstatic.com"]) {
+        .theme-dark [data-testid="customizations-marketplace"] .relative.isolate:has(img[src*="gstatic.com"]),
+        .dark [data-testid="customizations-marketplace"] .relative.isolate:has(img[src*="gstatic.com"]) {
           background-color: rgba(24, 30, 46, 0.42) !important;
           background: rgba(24, 30, 46, 0.42) !important;
           backdrop-filter: blur(24px) saturate(180%) !important;
@@ -4212,8 +4228,8 @@
         }
         .theme-dark [data-testid="customization-card"]:hover,
         .dark [data-testid="customization-card"]:hover,
-        .theme-dark .relative.isolate:has(img[src*="gstatic.com"]):hover,
-        .dark .relative.isolate:has(img[src*="gstatic.com"]):hover {
+        .theme-dark [data-testid="customizations-marketplace"] .relative.isolate:has(img[src*="gstatic.com"]):hover,
+        .dark [data-testid="customizations-marketplace"] .relative.isolate:has(img[src*="gstatic.com"]):hover {
           background-color: rgba(36, 46, 68, 0.7) !important;
           background: rgba(36, 46, 68, 0.7) !important;
           border: 1px solid rgba(255, 255, 255, 0.18) !important;

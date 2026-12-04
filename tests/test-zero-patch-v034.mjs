@@ -43,8 +43,8 @@ test('v0.3.4: manifests and config defaults enforce zero-patch default', () => {
   const plugin = JSON.parse(readText('plugin.json'));
   const defCfg = JSON.parse(readText('config.default.json'));
 
-  assert.equal(pkg.version, '0.3.6');
-  assert.equal(plugin.version, '0.3.6');
+  assert.equal(pkg.version, '0.3.7');
+  assert.equal(plugin.version, '0.3.7');
   assert.equal(defCfg.features.kernelInjection, false);
   assert.equal(defCfg.features.macLauncherMode, 'agent');
   assert.equal(normalizeMacLauncherMode('isolate'), 'agent');
