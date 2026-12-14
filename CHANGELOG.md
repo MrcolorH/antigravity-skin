@@ -8,6 +8,7 @@
 
 | 版本 | 发布重点 | 详细说明 |
 | :--- | :--- | :--- |
+| **v0.3.9** | 合并社区 PR #3：修复 Retina / HiDPI 屏下场景壁纸 `renderDpr` 被封顶导致模糊与 UI 超采样选项失效的问题，避免重复重建 WebGL 上下文并优先加载原生分辨率 `scene-poster` 海报 | [RELEASE_v0.3.9.md](docs/releases/RELEASE_v0.3.9.md) |
 | **v0.3.8** | 优化跨平台原生启动器遮罩体验（修复隐藏/最小化滞留前台、被遮挡后点击抢 Z 序闪烁、3px 溢出黑边与就绪点击穿透跳闪，Windows 同步支持拖放联动，macOS 严守零敏感权限原则），并在用量统计面板新增多账号隔离归属与「总量 / 账号」切换视图 | [RELEASE_v0.3.8.md](docs/releases/RELEASE_v0.3.8.md) |
 | **v0.3.7** | 适配新版 Antigravity（修复主页/会话区因模型图标切换为 `gstatic.com` 引发的整屏磨砂遮罩、完整保留官方下雪动画，并同步更新汉化词典与流式监听跳过防抖优化） | [RELEASE_v0.3.7.md](docs/releases/RELEASE_v0.3.7.md) |
 | **v0.3.6** | 修复覆盖安装官方客户端后内核注入状态残留误判、优化 macOS `agent` 模式「一键修复快捷方式 / 启动器」自动重启闭环，并在侧边栏面板新增紧凑型三步进度条 | [RELEASE_v0.3.6.md](docs/releases/RELEASE_v0.3.6.md) |
