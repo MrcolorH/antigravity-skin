@@ -1127,6 +1127,89 @@ test('8.8 补丁脚本与一键修复跨平台脱离重启机制检查', () => {
   assert.ok(menuSrc.includes('自动安全关闭并重启 Antigravity'), '一键修复确认弹窗须明确告知将自动重启');
 });
 
+test('8.9 Retina HiDPI 下 scene 壁纸按 devicePixelRatio 缩放、防重复重建且优先加载原生 scene-poster', async () => {
+  const { Elem, mockWin, mockDoc, sessionStorage, MockMutationObserver } = createMockDOM({ readyState: 'complete' });
+  sessionStorage.setItem('__agy_booted__', 'true');
+  mockWin.__agyBootPlaying = false;
+  mockWin.__AG_SKIN_PORT__ = 59288;
+  mockWin.devicePixelRatio = 2;
+
+  const mountCalls = [];
+  const dprChanges = [];
+  const createCanvas = () => new Elem('CANVAS');
+  mockWin.WebWallGL = {
+    mount: async (box, opts) => {
+      mountCalls.push(opts);
+      const canvas = createCanvas();
+      box.appendChild(canvas);
+      const inst = {
+        canvas,
+        setFps() {},
+        setFit() {},
+        setProperties() {},
+        resume() {},
+        pause() {},
+        destroy() {},
+        setRenderDpr(val) {
+          dprChanges.push(val);
+          // 模拟 WebWallGL k() 重建 canvas
+          const nextCanvas = createCanvas();
+          box.appendChild(nextCanvas);
+          inst.canvas = nextCanvas;
+        }
+      };
+      return inst;
+    }
+  };
+
+  globalThis.window = mockWin;
+  globalThis.document = mockDoc;
+  globalThis.sessionStorage = sessionStorage;
+  globalThis.history = { pushState() {}, replaceState() {} };
+  globalThis.MutationObserver = MockMutationObserver;
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ ok: true }) });
+  Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true, writable: true });
+
+  const { initWallpaper } = await import(`../client/modules/wallpaper.js?hidpi=${Date.now()}`);
+  const handle = initWallpaper({
+    enableVideo: true,
+    sourceType: 'scene',
+    wallpaperDir: '/fake/hutao',
+    previewFile: 'preview.jpg',
+    renderDpr: 1.0,
+    sceneRenderer: 'dynamic'
+  });
+
+  // 等待 macrotask mountSceneDynamic 完成
+  await new Promise((r) => setTimeout(r, 40));
+
+  assert.equal(mountCalls.length, 1, '应挂载一次 WebWallGL');
+  assert.equal(mountCalls[0].renderDpr, 2.0, 'Retina (dpr=2) 下 1.0x 设置应传 renderDpr=2.0，不得封顶在 1.0');
+
+  const sceneBox = mockDoc.getElementById('agy-dynamic-scene');
+  const poster = sceneBox.querySelector('.agy-scene-poster');
+  assert.ok(poster, '应挂载场景海报');
+  assert.ok(poster.src.includes('/api/wallpaper-library/scene-poster?folder='), '场景海报应优先使用原生 scene-poster 接口而非缩略图 preview.jpg');
+  assert.equal(typeof poster.onerror, 'function', 'scene-poster 应绑定缩略图兜底回调');
+  poster.onerror();
+  assert.ok(poster.src.includes('/api/wallpaper-library/preview?folder='), 'scene-poster 加载失败时应回落到 preview.jpg');
+
+  // 热更新到 1.5x -> 应传 3.0，并补齐重建 canvas 的样式类；再次传相同 1.5x 不得重复重建
+  handle.updateMedia({ renderDpr: 1.5 });
+  await new Promise((r) => setTimeout(r, 40));
+  handle.updateMedia({ renderDpr: 1.5 });
+  await new Promise((r) => setTimeout(r, 40));
+
+  assert.deepEqual(dprChanges, [3.0], '1.5x * 2 应热调为 3.0，且相同 DPR 不得重复触发 setRenderDpr 重建');
+  assert.ok(mockWin.__agySceneRenderer.canvas.classList.contains('agy-scene-canvas'));
+  assert.ok(mockWin.__agySceneRenderer.canvas.classList.contains('agy-scene-live'));
+
+  const modalSrc = fs.readFileSync(path.join(ROOT, 'client/modules/media-display-modal.js'), 'utf8');
+  assert.ok(modalSrc.includes('__agyAppliedDpr'), 'media-display-modal.js 应同步记录 __agyAppliedDpr 避免保存后重复重建');
+
+  handle.destroy();
+});
+
 // Run queue cleanly
 for (const item of queue) {
   try {

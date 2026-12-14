@@ -247,9 +247,40 @@ export function initWallpaper(options = {}) {
   // 场景渲染实例单例句柄提前声明（供事件网桥安全闭包访问，无 TDZ 风险）
   let sceneRendererInstance = null;
   let sceneRendererDir = '';
+  let sceneRendererAppliedDpr = null;
   let sceneRendererMounting = false;
   let sceneRendererModule = null; // 全局包加载缓存（window.WebWallGL）
   let sceneRendererLoadSeq = 0;   // 换壁纸竞态守卫
+
+  // WebWallGL 的 renderDpr 是画布绝对 DPR，而非相对系统缩放的倍数。
+  // 将用户设置的采样比例乘以宿主 devicePixelRatio，才能在 Retina / HiDPI 屏上以原生清晰度渲染。
+  function resolveTargetRenderDpr(scale) {
+    const userScale = Number.isFinite(scale) ? scale : 1.0;
+    const clampedScale = Math.min(Math.max(userScale, 0.5), 2.0);
+    const hostDpr = (typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0)
+      ? window.devicePixelRatio
+      : 1;
+    return Math.min(clampedScale * hostDpr, 3.0);
+  }
+
+  function syncSceneDprAndCanvas(inst, targetDpr, boxEl) {
+    if (!inst) return;
+    const appliedDpr = Number.isFinite(inst.__agyAppliedDpr)
+      ? inst.__agyAppliedDpr
+      : sceneRendererAppliedDpr;
+    if (appliedDpr !== targetDpr) {
+      inst.setRenderDpr(targetDpr);
+      sceneRendererAppliedDpr = targetDpr;
+      inst.__agyAppliedDpr = targetDpr;
+    }
+    const container = boxEl || (typeof document !== 'undefined' ? document.getElementById('agy-dynamic-scene') : null);
+    const c = inst.canvas || (container ? container.querySelector('canvas') : null);
+    if (c) {
+      c.classList.add('agy-scene-canvas');
+      c.classList.add('agy-scene-live');
+    }
+    applySceneGeometry();
+  }
 
   // 1. 设置滤镜变量（安全容错防早期 null）
   function applyFilterVars() {
@@ -987,6 +1018,11 @@ export function initWallpaper(options = {}) {
     return `${API_BASE}/api/wallpaper-library/preview?folder=${encodeURIComponent(wallpaperDir)}&file=${encodeURIComponent(file)}`;
   }
 
+  function buildScenePosterUrl() {
+    if (!wallpaperDir) return '';
+    return `${API_BASE}/api/wallpaper-library/scene-poster?folder=${encodeURIComponent(wallpaperDir)}`;
+  }
+
   function buildWebUrl() {
     if (!webUrl) return '';
     return /^https?:\/\//i.test(webUrl) ? webUrl : `${API_BASE}${webUrl}`;
@@ -1302,6 +1338,11 @@ export function initWallpaper(options = {}) {
       try { sceneRendererInstance.setFit(mapFitToWebWall(wallpaperFit)); } catch (_) {}
     }
 
+    const poster = box.querySelector('img.agy-scene-poster');
+    if (poster) {
+      applyElementFit(poster, wallpaperFit, wallpaperFitPosition);
+    }
+
     const canvas = box.querySelector('canvas.agy-scene-canvas');
     if (canvas) {
       setImp(canvas, 'position', 'absolute');
@@ -1459,6 +1500,7 @@ export function initWallpaper(options = {}) {
       window.__agySceneFirstFrameTime = 0;
     }
     sceneRendererDir = '';
+    sceneRendererAppliedDpr = null;
     // canvas 一并移除（无论是否带 agy-scene-canvas 类，彻底清空）
     const box = document.getElementById('agy-dynamic-scene');
     if (box) {
@@ -1500,22 +1542,13 @@ export function initWallpaper(options = {}) {
     flushDomRehomes();
     const dir = wallpaperDir;
     const targetFps = Number.isFinite(fps) ? fps : 60;
-    // 性能重构：彻底掐死 Retina 屏幕导致的 4 倍~8 倍像素爆炸！
-    // renderDpr 是用户设定的缩放比例（默认 1.0），背景壁纸绘图分辨率严格封顶在 1.0
-    // （在 4K 屏上 1.0 已经是 3840×2160 原生像素，绝不乘以 devicePixelRatio(2.0) 导致 8K 像素超载）。
-    const userScale = Number.isFinite(renderDpr) ? renderDpr : 1.0;
-    const targetDpr = Math.min(Math.max(userScale, 0.5), 1.0);
+    const targetDpr = resolveTargetRenderDpr(renderDpr);
 
-    // 已在渲染同一目录：仅按独立参数热调，不重建上下文
+    // 已在渲染同一目录：仅按独立参数热调；DPR 未变化时不调用 setRenderDpr 以免触发重建上下文
     if (sceneRendererInstance && sceneRendererDir === dir) {
       try {
         sceneRendererInstance.setFps(targetFps);
-        sceneRendererInstance.setRenderDpr(targetDpr);
-        const c = sceneRendererInstance.canvas || (box ? box.querySelector('canvas') : null);
-        if (c) {
-          c.classList.add('agy-scene-canvas');
-          c.classList.add('agy-scene-live');
-        }
+        syncSceneDprAndCanvas(sceneRendererInstance, targetDpr, box);
       } catch (e) {}
       return;
     }
@@ -1616,6 +1649,8 @@ export function initWallpaper(options = {}) {
       console.log('[Scene Renderer] first frame ready, dynamic track live');
       sceneRendererInstance = inst;
       sceneRendererDir = dir;
+      sceneRendererAppliedDpr = targetDpr;
+      inst.__agyAppliedDpr = targetDpr;
       if (typeof window !== 'undefined') {
         window.__agySceneRenderer = inst;
         window.__agySceneFirstFrameReady = true;
@@ -1703,15 +1738,38 @@ export function initWallpaper(options = {}) {
       document.documentElement.dataset.agyHasVideo = 'true';
     }
 
-    // 阶段优化：挂载轻量海报（Poster / Preview），毫秒级首帧无感占位，消灭所有黑屏与卡死
-    const previewSrc = buildPreviewUrl();
+    // 阶段优化：挂载轻量海报（Poster / Preview），优先使用从 scene.pkg 解包的原生高清海报，失败再回落缩略图
+    const scenePosterSrc = buildScenePosterUrl();
+    const previewFallbackSrc = buildPreviewUrl();
+    const posterSrc = scenePosterSrc || previewFallbackSrc;
     let poster = box.querySelector('img.agy-scene-poster');
-    if (!poster && previewSrc) {
+    const bindPosterFallback = (imgEl, fallbackUrl) => {
+      imgEl.onerror = (fallbackUrl && fallbackUrl !== posterSrc)
+        ? () => {
+            if (imgEl.dataset && imgEl.dataset.agyFallbackTried === '1') return;
+            if (imgEl.dataset) imgEl.dataset.agyFallbackTried = '1';
+            assignMediaElementSrc(imgEl, fallbackUrl);
+          }
+        : null;
+    };
+    if (!poster && posterSrc) {
       poster = document.createElement('img');
       poster.className = 'agy-scene-poster';
       poster.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;z-index:1;pointer-events:none;transition:opacity 0.5s ease;';
+      if (poster.dataset) poster.dataset.agyPosterBase = posterSrc;
+      bindPosterFallback(poster, previewFallbackSrc);
       box.appendChild(poster);
-      assignMediaElementSrc(poster, previewSrc);
+      assignMediaElementSrc(poster, posterSrc);
+    } else if (poster && posterSrc) {
+      const prevPosterBase = (poster.dataset && poster.dataset.agyPosterBase) || '';
+      if (prevPosterBase !== posterSrc) {
+        if (poster.dataset) {
+          poster.dataset.agyPosterBase = posterSrc;
+          delete poster.dataset.agyFallbackTried;
+        }
+        bindPosterFallback(poster, previewFallbackSrc);
+        assignMediaElementSrc(poster, posterSrc);
+      }
     }
 
     // 几何统一收口到控制器
@@ -2696,8 +2754,7 @@ export function initWallpaper(options = {}) {
         renderDpr = Number.isFinite(payload.renderDpr) ? payload.renderDpr : 1.0;
         if (sceneRendererInstance) {
           try {
-            const userScale = Number.isFinite(renderDpr) ? renderDpr : 1.0;
-            sceneRendererInstance.setRenderDpr(Math.min(Math.max(userScale, 0.5), 1.0));
+            syncSceneDprAndCanvas(sceneRendererInstance, resolveTargetRenderDpr(renderDpr));
           } catch (_) {}
         }
       }

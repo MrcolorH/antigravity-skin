@@ -284,7 +284,19 @@
           if (window.__agySceneRenderer) {
             try {
               window.__agySceneRenderer.setFps(currentFps);
-              window.__agySceneRenderer.setRenderDpr(currentRenderDpr * (window.devicePixelRatio || 1));
+              const clampedScale = Math.min(Math.max(currentRenderDpr, 0.5), 2.0);
+              const hostDpr = (typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0)
+                ? window.devicePixelRatio
+                : 1;
+              const targetDpr = Math.min(clampedScale * hostDpr, 3.0);
+              if (window.__agySceneRenderer.__agyAppliedDpr !== targetDpr) {
+                window.__agySceneRenderer.setRenderDpr(targetDpr);
+                window.__agySceneRenderer.__agyAppliedDpr = targetDpr;
+                const c = window.__agySceneRenderer.canvas;
+                if (c) {
+                  c.classList.add('agy-scene-canvas', 'agy-scene-live');
+                }
+              }
             } catch (_) {}
           }
           // 热更新按键交互与穿透网桥
