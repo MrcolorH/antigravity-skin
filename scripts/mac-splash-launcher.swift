@@ -12,9 +12,67 @@ struct LauncherConfig: Decodable {
 final class SplashWindow: NSWindow {
   override var canBecomeKey: Bool { true }
   override var canBecomeMain: Bool { true }
+
+  var isPointInInteractiveControl: ((NSPoint) -> Bool)?
+  var onPointerDown: ((Bool) -> Void)?
+  var onPointerUp: ((Bool) -> Void)?
+  var isReadyForClickDismiss: (() -> Bool)?
+  var onReadyClickDismiss: (() -> Void)?
+  var onKeyCommand: ((NSEvent) -> Bool)?
+
+  private var isTrackingBackgroundPress = false
+  private var mouseDownScreenLoc: NSPoint = .zero
+
+  override func sendEvent(_ event: NSEvent) {
+    switch event.type {
+    case .leftMouseDown:
+      let inPill = (isPointInInteractiveControl?(event.locationInWindow) == true)
+      onPointerDown?(inPill)
+      if inPill {
+        isTrackingBackgroundPress = false
+        super.sendEvent(event)
+        return
+      }
+      isTrackingBackgroundPress = true
+      mouseDownScreenLoc = NSEvent.mouseLocation
+      return
+
+    case .leftMouseDragged:
+      if !isTrackingBackgroundPress {
+        super.sendEvent(event)
+      }
+      return
+
+    case .leftMouseUp:
+      if !isTrackingBackgroundPress {
+        super.sendEvent(event)
+        onPointerUp?(true)
+        return
+      }
+      isTrackingBackgroundPress = false
+      let cur = NSEvent.mouseLocation
+      let moved = abs(cur.x - mouseDownScreenLoc.x) >= 6.0 || abs(cur.y - mouseDownScreenLoc.y) >= 6.0
+      if !moved && isReadyForClickDismiss?() == true {
+        onReadyClickDismiss?()
+        return
+      }
+      onPointerUp?(false)
+      return
+
+    default:
+      super.sendEvent(event)
+    }
+  }
+
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    if onKeyCommand?(event) == true {
+      return true
+    }
+    return super.performKeyEquivalent(with: event)
+  }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate {
   private let isAgentMode = CommandLine.arguments.contains("--agent")
   private var window: SplashWindow?
   private var webView: WKWebView?
@@ -36,9 +94,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
   private var launchedApp: NSRunningApplication?
   private var startedAt = Date()
   private var currentHtmlURL: URL?
-  private let edgePadding: CGFloat = 3.0
+  private let edgePadding: CGFloat = 0.0
   private let agentBundleId = "com.antigravity-skin.agent"
   private let realBundleId = "com.google.antigravity"
+
+  private var hasSeenRealWindow = false
+  private var missingRealWindowSince: Date?
+  private var isRealAppHidden = false
+  private var isMinimizedByUser = false
+  private var hideRealAppOnAppear = false
+  private var minimizeRealAppOnReady = false
+  private var isPointerDownOnSplash = false
+  private var wasOtherAppFrontOnPointerDown = false
+  private var isActivatingRealAppUntil = Date.distantPast
+  private var lastTuckedFrontPid: pid_t = -1
+  private var lastTuckToRealAt = Date.distantPast
+  private var pillRectInWebView: NSRect?
+  private var latestRealWindowNumber: Int?
 
   private var homeDir: String { NSHomeDirectory() }
 
@@ -49,6 +121,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
   private var splashStatePath: String {
     (homeDir as NSString).appendingPathComponent(".gemini/antigravity/sidecar_data/antigravity-skin/launcher-splash-state.json")
+  }
+
+  private var skinEnginePortPath: String {
+    (homeDir as NSString).appendingPathComponent(".gemini/antigravity/sidecar_data/antigravity-skin/skin-engine-port.json")
   }
 
   private var devToolsPortPath: String {
@@ -174,6 +250,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     fallbackTimer = nil
     isReadySignaled = false
     isDismissing = false
+    hasSeenRealWindow = false
+    missingRealWindowSince = nil
+    isRealAppHidden = false
+    isMinimizedByUser = false
+    hideRealAppOnAppear = false
+    minimizeRealAppOnReady = false
+    isPointerDownOnSplash = false
+    wasOtherAppFrontOnPointerDown = false
+    isActivatingRealAppUntil = Date.distantPast
+    lastTuckedFrontPid = -1
+    lastTuckToRealAt = Date.distantPast
+    pillRectInWebView = nil
+    latestRealWindowNumber = nil
     launchToken = UUID().uuidString
     startedAt = Date()
   }
@@ -211,7 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     // Hot launch: Antigravity is already running — hand off immediately with zero splash
     if let existing = runningRealAntigravity() {
       if pendingFiles.isEmpty && pendingURLs.isEmpty {
-        existing.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+        activateRunningApp(existing)
         NSApp.terminate(nil)
         return
       }
@@ -414,16 +503,82 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     win.isOpaque = false
     win.backgroundColor = .clear
     win.hasShadow = true
-    win.level = .floating
-    win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    win.level = .normal
+    win.collectionBehavior = [.fullScreenAuxiliary]
     win.isMovableByWindowBackground = false
     win.isMovable = false
+    win.delegate = self
+
+    win.isPointInInteractiveControl = { [weak self] pt in
+      guard let self = self, let content = self.window?.contentView else { return false }
+      if let pill = self.pillRectInWebView, pill.contains(pt) {
+        return true
+      }
+      if self.isBootAnimationMode {
+        let fallbackRect = NSRect(x: max(0, content.bounds.width - 260), y: 0, width: 260, height: 84)
+        if fallbackRect.contains(pt) { return true }
+      }
+      return false
+    }
+    win.onPointerDown = { [weak self] _ in
+      guard let self = self, !self.isDismissing, let w = self.window else { return }
+      self.isPointerDownOnSplash = true
+      let frontId = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+      self.wasOtherAppFrontOnPointerDown = (frontId != nil && frontId != self.realBundleId && frontId != Bundle.main.bundleIdentifier)
+      if self.wasOtherAppFrontOnPointerDown {
+        w.level = .floating
+        w.orderFrontRegardless()
+      }
+    }
+    win.isReadyForClickDismiss = { [weak self] in
+      return self?.isReadySignaled == true
+    }
+    win.onReadyClickDismiss = { [weak self] in
+      guard let self = self else { return }
+      self.isPointerDownOnSplash = false
+      self.wasOtherAppFrontOnPointerDown = false
+      self.dismissSplashAndRevealApp(activateTarget: true)
+    }
+    win.onPointerUp = { [weak self] inPill in
+      guard let self = self else { return }
+      self.isPointerDownOnSplash = false
+      if self.isDismissing { return }
+      if inPill && self.isReadySignaled {
+        self.wasOtherAppFrontOnPointerDown = false
+        self.dismissSplashAndRevealApp(activateTarget: true)
+        return
+      }
+      if self.wasOtherAppFrontOnPointerDown {
+        self.wasOtherAppFrontOnPointerDown = false
+        self.bringRealAppToFrontBeneathSplash()
+        return
+      }
+      if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Bundle.main.bundleIdentifier,
+         let realApp = self.launchedApp ?? self.runningRealAntigravity(), !realApp.isTerminated {
+        self.activateRunningApp(realApp)
+      }
+    }
+    win.onKeyCommand = { [weak self] event in
+      return self?.handleSplashKeyEquivalent(event) ?? false
+    }
+
+    let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) != .aqua
+    let contentBg: NSColor
+    if bootAsset != nil {
+      contentBg = NSColor(calibratedWhite: 0.0, alpha: 1.0)
+    } else if isDark {
+      contentBg = NSColor(calibratedRed: 0x13 / 255.0, green: 0x13 / 255.0, blue: 0x13 / 255.0, alpha: 1.0)
+    } else {
+      contentBg = NSColor(calibratedRed: 0xFA / 255.0, green: 0xFA / 255.0, blue: 0xFA / 255.0, alpha: 1.0)
+    }
 
     let content = NSView(frame: NSRect(origin: .zero, size: frame.size))
     content.wantsLayer = true
     content.layer?.cornerRadius = 10
     content.layer?.masksToBounds = true
-    content.layer?.backgroundColor = NSColor(calibratedWhite: 0.075, alpha: 1.0).cgColor
+    content.layer?.backgroundColor = contentBg.cgColor
+    content.layer?.borderWidth = 0.5
+    content.layer?.borderColor = (isDark ? NSColor(white: 1.0, alpha: 0.10) : NSColor(white: 0.0, alpha: 0.08)).cgColor
     win.contentView = content
 
     let wkCfg = WKWebViewConfiguration()
@@ -447,8 +602,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     try? html.write(to: tmpHtml, atomically: true, encoding: .utf8)
     wv.loadFileURL(tmpHtml, allowingReadAccessTo: URL(fileURLWithPath: "/"))
 
-    win.makeKeyAndOrderFront(nil)
-    win.orderFrontRegardless()
+    if let realWinId = latestRealWindowNumber {
+      win.order(.above, relativeTo: realWinId)
+    } else {
+      win.makeKeyAndOrderFront(nil)
+      win.orderFrontRegardless()
+    }
   }
 
   private func appIconDataUrl() -> String {
@@ -578,6 +737,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
           let dismissed = false;
           let timer = null;
 
+          function reportPillRect() {
+            try {
+              const r = pill.getBoundingClientRect();
+              window.webkit?.messageHandlers?.agySplash?.postMessage({
+                type: 'pillRect',
+                left: r.left,
+                top: r.top,
+                width: r.width,
+                height: r.height
+              });
+            } catch (_) {}
+          }
+
           function dismiss() {
             if (dismissed) return;
             dismissed = true;
@@ -595,10 +767,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             pill.classList.add('status-ready');
             if (delaySec <= 0) {
               pill.innerHTML = '<div class="ready-dot"></div><span>后台已就绪 · 点击进入</span>';
+              reportPillRect();
             } else {
               let left = delaySec;
               const render = () => {
                 pill.innerHTML = '<div class="ready-dot"></div><span>后台已就绪 · 点击进入 (' + left + 's)</span>';
+                reportPillRect();
               };
               render();
               timer = setInterval(() => {
@@ -607,6 +781,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
               }, 1000);
             }
           };
+
+          window.addEventListener('resize', reportPillRect);
+          if (typeof ResizeObserver === 'function') {
+            try { new ResizeObserver(reportPillRect).observe(pill); } catch (_) {}
+          }
+          requestAnimationFrame(reportPillRect);
 
           function tryEnter() {
             if (ready) {
@@ -707,8 +887,130 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
   }
 
+  private func activeSkinEnginePort() -> Int {
+    if let data = try? Data(contentsOf: URL(fileURLWithPath: skinEnginePortPath)),
+       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+       let port = (json["port"] as? NSNumber)?.intValue,
+       port > 0 && port <= 65535 {
+      return port
+    }
+    return 59288
+  }
+
+  private func postToSkinEngine(path: String, payload: [String: Any]) {
+    let port = activeSkinEnginePort()
+    guard let url = URL(string: "http://127.0.0.1:\(port)\(path)"),
+          let body = try? JSONSerialization.data(withJSONObject: payload) else {
+      return
+    }
+    var req = URLRequest(url: url, timeoutInterval: 0.35)
+    req.httpMethod = "POST"
+    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    req.httpBody = body
+    URLSession.shared.dataTask(with: req) { _, _, _ in }.resume()
+  }
+
+  private func handleSplashKeyEquivalent(_ event: NSEvent) -> Bool {
+    let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+    guard mods == [.command],
+          let key = event.charactersIgnoringModifiers?.lowercased() else {
+      return false
+    }
+    let realApp = launchedApp ?? runningRealAntigravity()
+    if key == "h" {
+      isRealAppHidden = true
+      window?.orderOut(nil)
+      if let realApp = realApp {
+        realApp.hide()
+      } else {
+        hideRealAppOnAppear = true
+      }
+      return true
+    }
+    if key == "m" {
+      isMinimizedByUser = true
+      window?.orderOut(nil)
+      if realApp != nil {
+        postToSkinEngine(path: "/api/launcher/window-action", payload: ["launchToken": launchToken, "action": "minimize"])
+      } else {
+        minimizeRealAppOnReady = true
+      }
+      return true
+    }
+    if key == "w" {
+      isMinimizedByUser = true
+      window?.orderOut(nil)
+      return true
+    }
+    if key == "q" {
+      realApp?.terminate()
+      dismissSplashAndRevealApp(activateTarget: false)
+      return true
+    }
+    return false
+  }
+
+  private func bringRealAppToFrontBeneathSplash() {
+    guard !isDismissing, let win = window else { return }
+    guard let realApp = launchedApp ?? runningRealAntigravity(), !realApp.isTerminated else {
+      if win.level != .normal {
+        win.level = .normal
+      }
+      return
+    }
+    if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == realBundleId {
+      if win.level != .normal {
+        win.level = .normal
+      }
+      if let realWinId = latestRealWindowNumber {
+        win.order(.above, relativeTo: realWinId)
+      }
+      return
+    }
+    isActivatingRealAppUntil = Date().addingTimeInterval(0.35)
+    if win.level != .floating {
+      win.level = .floating
+    }
+    win.orderFrontRegardless()
+    activateRunningApp(realApp)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) { [weak self] in
+      guard let self = self, !self.isDismissing, let w = self.window else { return }
+      if !self.isPointerDownOnSplash && Date() >= self.isActivatingRealAppUntil {
+        if w.level != .normal {
+          w.level = .normal
+        }
+        self.syncWindowToRealAntigravity()
+      }
+    }
+  }
+
   private func observeWorkspaceEvents() {
     let nc = NSWorkspace.shared.notificationCenter
+
+    nc.addObserver(
+      forName: NSWorkspace.didHideApplicationNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] note in
+      guard let self = self, !self.isDismissing,
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+            app.bundleIdentifier == self.realBundleId else { return }
+      self.isRealAppHidden = true
+      self.window?.orderOut(nil)
+    }
+
+    nc.addObserver(
+      forName: NSWorkspace.didUnhideApplicationNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] note in
+      guard let self = self, !self.isDismissing,
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+            app.bundleIdentifier == self.realBundleId else { return }
+      self.isRealAppHidden = false
+      self.isMinimizedByUser = false
+      self.syncWindowToRealAntigravity()
+    }
 
     nc.addObserver(
       forName: NSWorkspace.didActivateApplicationNotification,
@@ -718,10 +1020,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
       guard let self = self, !self.isDismissing, let win = self.window else { return }
       guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
       if app.bundleIdentifier == self.realBundleId {
-        win.level = .floating
-        win.orderFrontRegardless()
-      } else if app.bundleIdentifier != Bundle.main.bundleIdentifier {
+        self.isActivatingRealAppUntil = Date.distantPast
+        self.lastTuckedFrontPid = -1
+        self.isRealAppHidden = app.isHidden
+        self.isMinimizedByUser = false
+        if !self.isPointerDownOnSplash && win.level != .normal {
+          win.level = .normal
+        }
+        if !self.isRealAppHidden {
+          self.syncWindowToRealAntigravity()
+        }
+      } else if app.bundleIdentifier == Bundle.main.bundleIdentifier {
+        if !self.isPointerDownOnSplash && Date() >= self.isActivatingRealAppUntil {
+          self.bringRealAppToFrontBeneathSplash()
+        }
+      } else {
+        self.isActivatingRealAppUntil = Date.distantPast
+        self.isPointerDownOnSplash = false
         win.level = .normal
+        if !self.hasSeenRealWindow {
+          win.orderOut(nil)
+        } else if let realWinId = self.latestRealWindowNumber {
+          self.lastTuckedFrontPid = app.processIdentifier
+          self.lastTuckToRealAt = Date()
+          win.order(.above, relativeTo: realWinId)
+        }
       }
     }
 
@@ -769,8 +1092,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
       if pollTimer == nil || syncTimer == nil {
         startReadinessPolling()
       }
-      window?.level = .floating
-      window?.orderFrontRegardless()
+      syncWindowToRealAntigravity()
       return
     }
 
@@ -881,16 +1203,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
     guard !pids.isEmpty else { return }
 
+    let primaryRealApp = (launchedApp != nil && !(launchedApp?.isTerminated ?? true))
+      ? launchedApp
+      : apps.first(where: { !$0.isTerminated })
+
+    if isRealAppHidden || isMinimizedByUser || (primaryRealApp?.isHidden == true) {
+      if win.isVisible {
+        win.orderOut(nil)
+      }
+      return
+    }
+
     guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
       return
     }
 
     var bestRect: NSRect?
     var bestArea: CGFloat = 0
+    var bestWinId: Int?
+    var realIdx: Int?
+    var ourSplashIdx: Int?
+    let myPid = ProcessInfo.processInfo.processIdentifier
     let primaryMaxY = primary.frame.origin.y + primary.frame.height
 
-    for w in list {
-      guard let ownerPid = w[kCGWindowOwnerPID as String] as? pid_t, pids.contains(ownerPid) else { continue }
+    for (idx, w) in list.enumerated() {
+      guard let ownerPid = w[kCGWindowOwnerPID as String] as? pid_t else { continue }
+      let winNum = w[kCGWindowNumber as String] as? Int
+      if ownerPid == myPid && winNum == win.windowNumber {
+        ourSplashIdx = idx
+        continue
+      }
+      guard pids.contains(ownerPid) else { continue }
       let layer = (w[kCGWindowLayer as String] as? Int) ?? -1
       guard layer == 0 else { continue }
       guard let boundsDict = w[kCGWindowBounds as String] as? [String: Any],
@@ -906,11 +1249,111 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
       if area > bestArea {
         bestArea = area
         bestRect = rect
+        bestWinId = winNum
+        realIdx = idx
       }
     }
 
-    guard let targetRaw = bestRect else { return }
+    guard let targetRaw = bestRect, let realWinId = bestWinId else {
+      latestRealWindowNumber = nil
+      if hasSeenRealWindow {
+        if missingRealWindowSince == nil {
+          missingRealWindowSince = Date()
+        }
+        if let since = missingRealWindowSince, Date().timeIntervalSince(since) >= 0.06 {
+          if win.isVisible {
+            win.orderOut(nil)
+          }
+        }
+      } else {
+        let frontId = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        if let frontId = frontId, frontId != realBundleId && frontId != Bundle.main.bundleIdentifier {
+          if win.isVisible {
+            win.orderOut(nil)
+          }
+        } else if !win.isVisible {
+          win.level = .normal
+          win.orderFrontRegardless()
+        }
+      }
+      return
+    }
+
+    hasSeenRealWindow = true
+    missingRealWindowSince = nil
+    latestRealWindowNumber = realWinId
+
+    if hideRealAppOnAppear {
+      hideRealAppOnAppear = false
+      isRealAppHidden = true
+      win.orderOut(nil)
+      primaryRealApp?.hide()
+      return
+    }
+
+    let isUserInteracting = isPointerDownOnSplash || Date() < isActivatingRealAppUntil
+    if !isUserInteracting && win.level != .normal {
+      win.level = .normal
+    }
+
+    // Bind Z-order directly above the real Antigravity window without fighting active pointer clicks or unrelated windows
+    let frontApp = NSWorkspace.shared.frontmostApplication
+    let frontId = frontApp?.bundleIdentifier
+    let frontPid = frontApp?.processIdentifier ?? -1
+    let isOtherAppFront = (frontId != nil && frontId != realBundleId && frontId != Bundle.main.bundleIdentifier)
+
+    let needsOrderFix: Bool
+    if !win.isVisible {
+      needsOrderFix = true
+    } else if let sIdx = ourSplashIdx, let rIdx = realIdx {
+      if sIdx > rIdx {
+        needsOrderFix = !isUserInteracting
+      } else if !isUserInteracting && isOtherAppFront && sIdx + 1 < rIdx {
+        var overlappedByFrontApp = false
+        let splashFrame = win.frame
+        for i in (sIdx + 1)..<rIdx {
+          let entry = list[i]
+          let ownerPid = (entry[kCGWindowOwnerPID as String] as? pid_t) ?? -1
+          let layer = (entry[kCGWindowLayer as String] as? Int) ?? -1
+          if layer == 0 && ownerPid == frontPid {
+            if let b = entry[kCGWindowBounds as String] as? [String: Any],
+               let bx = (b["X"] as? NSNumber)?.doubleValue,
+               let by = (b["Y"] as? NSNumber)?.doubleValue,
+               let bw = (b["Width"] as? NSNumber)?.doubleValue,
+               let bh = (b["Height"] as? NSNumber)?.doubleValue {
+              let appKitY = primaryMaxY - CGFloat(by) - CGFloat(bh)
+              let otherRect = NSRect(x: CGFloat(bx), y: appKitY, width: CGFloat(bw), height: CGFloat(bh))
+              if otherRect.intersects(splashFrame) {
+                overlappedByFrontApp = true
+                break
+              }
+            }
+          }
+        }
+        if overlappedByFrontApp && (lastTuckedFrontPid != frontPid || Date().timeIntervalSince(lastTuckToRealAt) >= 0.25) {
+          lastTuckedFrontPid = frontPid
+          lastTuckToRealAt = Date()
+          needsOrderFix = true
+        } else {
+          needsOrderFix = false
+        }
+      } else {
+        needsOrderFix = false
+      }
+    } else {
+      needsOrderFix = !isUserInteracting
+    }
+
+    if needsOrderFix {
+      if isUserInteracting {
+        win.orderFrontRegardless()
+      } else {
+        win.order(.above, relativeTo: realWinId)
+      }
+    }
+
     let target = expandFrameSafely(targetRaw)
+
     let cur = win.frame
     if abs(cur.origin.x - target.origin.x) > 0.5 ||
        abs(cur.origin.y - target.origin.y) > 0.5 ||
@@ -948,12 +1391,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     pollTimer = nil
     fallbackTimer?.invalidate()
     fallbackTimer = nil
+    if minimizeRealAppOnReady {
+      minimizeRealAppOnReady = false
+      postToSkinEngine(path: "/api/launcher/window-action", payload: ["launchToken": launchToken, "action": "minimize"])
+    }
+    if hideRealAppOnAppear {
+      hideRealAppOnAppear = false
+      isRealAppHidden = true
+      (launchedApp ?? runningRealAntigravity())?.hide()
+    }
+    if isRealAppHidden || isMinimizedByUser || (launchedApp ?? runningRealAntigravity())?.isHidden == true {
+      dismissSplashAndRevealApp(activateTarget: false)
+      return
+    }
     webView?.evaluateJavaScript("window.__agyNativeSplashReady && window.__agyNativeSplashReady();", completionHandler: nil)
   }
 
   func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
     if let body = message.body as? String, body == "dismiss" {
       dismissSplashAndRevealApp()
+      return
+    }
+    if let dict = message.body as? [String: Any],
+       let type = dict["type"] as? String, type == "pillRect",
+       let left = (dict["left"] as? NSNumber)?.doubleValue,
+       let top = (dict["top"] as? NSNumber)?.doubleValue,
+       let width = (dict["width"] as? NSNumber)?.doubleValue,
+       let height = (dict["height"] as? NSNumber)?.doubleValue,
+       let content = window?.contentView {
+      let viewH = content.bounds.height
+      let appKitY = viewH - CGFloat(top + height)
+      pillRectInWebView = NSRect(
+        x: CGFloat(left) - 6.0,
+        y: appKitY - 6.0,
+        width: CGFloat(width) + 12.0,
+        height: CGFloat(height) + 12.0
+      )
     }
   }
 
@@ -964,6 +1437,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
       wv.removeFromSuperview()
     }
     webView = nil
+    window?.delegate = nil
     window?.orderOut(nil)
     window = nil
     if let tmp = currentHtmlURL {
@@ -976,9 +1450,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
       isReadySignaled = false
       isBootAnimationMode = false
       isRelaunching = false
+      hasSeenRealWindow = false
+      missingRealWindowSince = nil
+      isRealAppHidden = false
+      isMinimizedByUser = false
+      hideRealAppOnAppear = false
+      minimizeRealAppOnReady = false
+      isPointerDownOnSplash = false
+      wasOtherAppFrontOnPointerDown = false
+      isActivatingRealAppUntil = Date.distantPast
+      lastTuckedFrontPid = -1
+      lastTuckToRealAt = Date.distantPast
+      pillRectInWebView = nil
+      latestRealWindowNumber = nil
       launchedApp = nil
     } else {
       NSApp.terminate(nil)
+    }
+  }
+
+  private func activateRunningApp(_ app: NSRunningApplication) {
+    if #available(macOS 14.0, *) {
+      app.activate(options: [.activateAllWindows])
+    } else {
+      app.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
     }
   }
 
@@ -992,17 +1487,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     fallbackTimer?.invalidate()
     fallbackTimer = nil
 
-    if activateTarget, let target = launchedApp ?? runningRealAntigravity() {
-      target.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
-    }
+    let targetApp = launchedApp ?? runningRealAntigravity()
+    let appHidden = isRealAppHidden || isMinimizedByUser || (targetApp?.isHidden == true)
 
-    guard let win = window else {
+    guard let win = window, win.isVisible && !appHidden else {
+      if activateTarget && !appHidden, let target = targetApp {
+        activateRunningApp(target)
+      }
       finalizeSplashTeardown()
       return
     }
 
+    // Keep fading splash strictly above the target app so activating target never causes a 1-frame flash
+    win.level = .floating
+    if activateTarget, let target = targetApp {
+      activateRunningApp(target)
+    }
+
     NSAnimationContext.runAnimationGroup({ ctx in
-      ctx.duration = 0.22
+      ctx.duration = 0.18
       win.animator().alphaValue = 0.0
     }, completionHandler: { [weak self] in
       self?.finalizeSplashTeardown()

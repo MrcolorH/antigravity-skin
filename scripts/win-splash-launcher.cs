@@ -22,11 +22,13 @@ namespace AntigravitySkinLauncher
     internal static class NativeMethods
     {
         public const int GWL_EXSTYLE = -20;
+        public const int WS_EX_TOPMOST = 0x00000008;
         public const int WS_EX_TOOLWINDOW = 0x00000080;
         public const int WS_EX_NOACTIVATE = 0x08000000;
         public const int WS_EX_LAYERED = 0x00080000;
         public const int LWA_ALPHA = 0x00000002;
 
+        public static readonly IntPtr HWND_TOP = IntPtr.Zero;
         public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
         public static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
 
@@ -37,6 +39,8 @@ namespace AntigravitySkinLauncher
         public const uint SWP_SHOWWINDOW = 0x0040;
         public const uint SWP_NOOWNERZORDER = 0x0200;
 
+        public const uint GW_HWNDPREV = 3;
+
         public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
         public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
         public const int DWMWCP_DONOTROUND = 1;
@@ -45,7 +49,18 @@ namespace AntigravitySkinLauncher
         public const uint MONITOR_DEFAULTTONEAREST = 2;
         public const int MDT_EFFECTIVE_DPI = 0;
 
+        public const int SW_HIDE = 0;
+        public const int SW_SHOWNA = 8;
         public const int SW_RESTORE = 9;
+
+        public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
+        public const uint EVENT_SYSTEM_MINIMIZESTART = 0x0016;
+        public const uint EVENT_SYSTEM_MINIMIZEEND = 0x0017;
+        public const uint EVENT_OBJECT_SHOW = 0x8002;
+        public const uint EVENT_OBJECT_HIDE = 0x8003;
+        public const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
+        public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
+        public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
 
         [StructLayout(LayoutKind.Sequential)]
         public struct RECT
@@ -74,6 +89,16 @@ namespace AntigravitySkinLauncher
         }
 
         public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+        public delegate void WinEventDelegate(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
+
+        [DllImport("user32.dll")]
+        public static extern bool GetCursorPos(out POINT lpPoint);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr hmodWinEventProc, WinEventDelegate lpfnWinEventProc, uint idProcess, uint idThread, uint dwFlags);
+
+        [DllImport("user32.dll")]
+        public static extern bool UnhookWinEvent(IntPtr hWinEventHook);
 
         [DllImport("user32.dll")]
         public static extern bool SetProcessDPIAware();
@@ -203,11 +228,27 @@ namespace AntigravitySkinLauncher
         private DispatcherTimer _countdownTimer;
         private DispatcherTimer _fadeTimer;
         private DateTime _fadeStart;
-        private bool _isTopMost = true;
+        private bool _isTopMost = false;
+        private bool _isSplashVisible = true;
+        private bool _hasSeenRealWindow = false;
+        private DateTime? _missingRealWindowSince = null;
+        private bool _isPointerDown = false;
+        private bool _isUserDragging = false;
+        private NativeMethods.POINT _dragStartCursor;
+        private NativeMethods.RECT _dragStartSplashRect;
+        private NativeMethods.RECT _dragStartRealWinRect;
+        private bool _hasDragStartRealWinRect = false;
+        private IntPtr _dragRealHwnd = IntPtr.Zero;
+        private bool _hasUserOverrideBounds = false;
+        private int _userOverrideLeft = 0;
+        private int _userOverrideTop = 0;
+        private IntPtr _winEventHookSystem = IntPtr.Zero;
+        private IntPtr _winEventHookObject = IntPtr.Zero;
+        private NativeMethods.WinEventDelegate _winEventDelegate;
         private NativeMethods.RECT _lastBounds;
         private bool _hasLastBounds = false;
 
-        private const int EdgePaddingDip = 3;
+        private const int EdgePaddingDip = 0;
 
         [STAThread]
         public static int Main(string[] args)
@@ -593,11 +634,20 @@ namespace AntigravitySkinLauncher
             win.ResizeMode = ResizeMode.NoResize;
             win.ShowInTaskbar = false;
             win.ShowActivated = false;
-            win.Topmost = true;
-            win.Background = new SolidColorBrush(mode == "official" ? (IsSystemDarkTheme() ? Color.FromRgb(0x13, 0x13, 0x13) : Color.FromRgb(0xFA, 0xFA, 0xFA)) : Colors.Black);
+            win.Topmost = false;
+            bool darkTheme = IsSystemDarkTheme();
+            win.Background = new SolidColorBrush(mode == "official" ? (darkTheme ? Color.FromRgb(0x13, 0x13, 0x13) : Color.FromRgb(0xFA, 0xFA, 0xFA)) : Colors.Black);
 
+            Border frameBorder = new Border();
+            frameBorder.BorderThickness = new Thickness(1);
+            frameBorder.BorderBrush = new SolidColorBrush(
+                (mode == "official" && !darkTheme)
+                    ? Color.FromArgb(20, 0, 0, 0)
+                    : Color.FromArgb(26, 255, 255, 255)
+            );
             Grid root = new Grid();
-            win.Content = root;
+            frameBorder.Child = root;
+            win.Content = frameBorder;
 
             if (mode == "official")
             {
@@ -624,6 +674,9 @@ namespace AntigravitySkinLauncher
             }
 
             win.MouseLeftButtonDown += OnWindowMouseDown;
+            win.MouseMove += OnWindowMouseMove;
+            win.MouseLeftButtonUp += OnWindowMouseUp;
+            win.LostMouseCapture += OnWindowLostMouseCapture;
             win.PreviewKeyDown += OnWindowKeyDown;
 
             win.SourceInitialized += delegate
@@ -640,13 +693,14 @@ namespace AntigravitySkinLauncher
 
                 NativeMethods.SetWindowPos(
                     _splashHwnd,
-                    NativeMethods.HWND_TOPMOST,
+                    NativeMethods.HWND_TOP,
                     initialBounds.Left,
                     initialBounds.Top,
                     initialBounds.Right - initialBounds.Left,
                     initialBounds.Bottom - initialBounds.Top,
                     NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW
                 );
+                _isSplashVisible = true;
             };
 
             _window = win;
@@ -938,7 +992,137 @@ namespace AntigravitySkinLauncher
 
         private void OnWindowMouseDown(object sender, MouseButtonEventArgs e)
         {
-            if (_isReadySignaled) DismissSplashAndRevealApp(activateTarget: true);
+            if (_isDismissing || _splashHwnd == IntPtr.Zero || _window == null) return;
+            NativeMethods.POINT pt;
+            if (!NativeMethods.GetCursorPos(out pt)) return;
+            NativeMethods.RECT splashRect;
+            if (!NativeMethods.GetWindowRect(_splashHwnd, out splashRect)) return;
+
+            _dragStartCursor = pt;
+            _dragStartSplashRect = splashRect;
+            NativeMethods.RECT extRect;
+            _dragRealHwnd = FindBestAntigravityWindow(out extRect);
+            _hasDragStartRealWinRect = false;
+            if (_dragRealHwnd != IntPtr.Zero)
+            {
+                if (NativeMethods.GetWindowRect(_dragRealHwnd, out _dragStartRealWinRect))
+                {
+                    _hasDragStartRealWinRect = true;
+                }
+                NativeMethods.SetWindowPos(
+                    _dragRealHwnd,
+                    NativeMethods.HWND_TOP,
+                    0, 0, 0, 0,
+                    NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE
+                );
+                NativeMethods.SetWindowPos(
+                    _splashHwnd,
+                    NativeMethods.HWND_TOP,
+                    0, 0, 0, 0,
+                    NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE
+                );
+            }
+
+            _isPointerDown = true;
+            _isUserDragging = false;
+            _window.CaptureMouse();
+        }
+
+        private void OnWindowMouseMove(object sender, MouseEventArgs e)
+        {
+            if (!_isPointerDown || _isDismissing || _splashHwnd == IntPtr.Zero) return;
+            if (e.LeftButton != MouseButtonState.Pressed)
+            {
+                EndWindowDrag(allowClickDismiss: false);
+                return;
+            }
+            NativeMethods.POINT cur;
+            if (!NativeMethods.GetCursorPos(out cur)) return;
+            int dx = cur.X - _dragStartCursor.X;
+            int dy = cur.Y - _dragStartCursor.Y;
+
+            if (!_isUserDragging)
+            {
+                if (Math.Abs(dx) < 4 && Math.Abs(dy) < 4) return;
+                _isUserDragging = true;
+            }
+
+            int newSplashX = _dragStartSplashRect.Left + dx;
+            int newSplashY = _dragStartSplashRect.Top + dy;
+            NativeMethods.SetWindowPos(
+                _splashHwnd,
+                IntPtr.Zero,
+                newSplashX,
+                newSplashY,
+                0,
+                0,
+                NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE
+            );
+
+            if (_dragRealHwnd != IntPtr.Zero && _hasDragStartRealWinRect)
+            {
+                NativeMethods.SetWindowPos(
+                    _dragRealHwnd,
+                    IntPtr.Zero,
+                    _dragStartRealWinRect.Left + dx,
+                    _dragStartRealWinRect.Top + dy,
+                    0,
+                    0,
+                    NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE
+                );
+                _hasUserOverrideBounds = false;
+            }
+            else
+            {
+                _userOverrideLeft = newSplashX;
+                _userOverrideTop = newSplashY;
+                _hasUserOverrideBounds = true;
+            }
+        }
+
+        private void OnWindowMouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (!_isPointerDown) return;
+            EndWindowDrag(allowClickDismiss: true);
+        }
+
+        private void OnWindowLostMouseCapture(object sender, MouseEventArgs e)
+        {
+            if (!_isPointerDown) return;
+            EndWindowDrag(allowClickDismiss: false);
+        }
+
+        private void EndWindowDrag(bool allowClickDismiss)
+        {
+            bool wasDragging = _isUserDragging;
+            _isPointerDown = false;
+            _isUserDragging = false;
+            _dragRealHwnd = IntPtr.Zero;
+            _hasDragStartRealWinRect = false;
+            try
+            {
+                if (_window != null && _window.IsMouseCaptured) _window.ReleaseMouseCapture();
+            }
+            catch { }
+
+            if (!wasDragging && allowClickDismiss && _isReadySignaled)
+            {
+                DismissSplashAndRevealApp(activateTarget: true);
+                return;
+            }
+            if (allowClickDismiss)
+            {
+                NativeMethods.RECT rFg;
+                IntPtr fgReal = FindBestAntigravityWindow(out rFg);
+                if (fgReal != IntPtr.Zero)
+                {
+                    NativeMethods.SetForegroundWindow(fgReal);
+                }
+            }
+            if (wasDragging)
+            {
+                SyncWindowToRealAntigravity();
+            }
         }
 
         private void OnWindowKeyDown(object sender, KeyEventArgs e)
@@ -956,6 +1140,12 @@ namespace AntigravitySkinLauncher
             {
                 DismissSplashAndRevealApp(activateTarget: true);
                 return;
+            }
+            NativeMethods.RECT rFg;
+            IntPtr fgReal = FindBestAntigravityWindow(out rFg);
+            if (fgReal != IntPtr.Zero)
+            {
+                NativeMethods.SetForegroundWindow(fgReal);
             }
             if (_pillShakeTransform != null)
             {
@@ -1051,7 +1241,7 @@ namespace AntigravitySkinLauncher
 
         private NativeMethods.RECT ExpandRectSafely(NativeMethods.RECT rect, IntPtr hMon, double scale)
         {
-            int pad = Math.Max(3, (int)Math.Round(EdgePaddingDip * scale));
+            int pad = EdgePaddingDip <= 0 ? 0 : Math.Max(1, (int)Math.Round(EdgePaddingDip * scale));
             NativeMethods.MONITORINFO mi = new NativeMethods.MONITORINFO();
             mi.cbSize = Marshal.SizeOf(typeof(NativeMethods.MONITORINFO));
             if (hMon == IntPtr.Zero || !NativeMethods.GetMonitorInfo(hMon, ref mi))
@@ -1115,6 +1305,76 @@ namespace AntigravitySkinLauncher
             _syncTimer.Interval = TimeSpan.FromMilliseconds(20);
             _syncTimer.Tick += delegate { SyncWindowToRealAntigravity(); };
             _syncTimer.Start();
+
+            InstallWinEventHooks();
+        }
+
+        private void InstallWinEventHooks()
+        {
+            try
+            {
+                _winEventDelegate = new NativeMethods.WinEventDelegate(OnWinEvent);
+                uint flags = NativeMethods.WINEVENT_OUTOFCONTEXT | NativeMethods.WINEVENT_SKIPOWNPROCESS;
+                _winEventHookSystem = NativeMethods.SetWinEventHook(
+                    NativeMethods.EVENT_SYSTEM_FOREGROUND,
+                    NativeMethods.EVENT_SYSTEM_MINIMIZEEND,
+                    IntPtr.Zero,
+                    _winEventDelegate,
+                    0,
+                    0,
+                    flags
+                );
+                _winEventHookObject = NativeMethods.SetWinEventHook(
+                    NativeMethods.EVENT_OBJECT_SHOW,
+                    NativeMethods.EVENT_OBJECT_LOCATIONCHANGE,
+                    IntPtr.Zero,
+                    _winEventDelegate,
+                    0,
+                    0,
+                    flags
+                );
+            }
+            catch { }
+        }
+
+        private void UninstallWinEventHooks()
+        {
+            try
+            {
+                if (_winEventHookSystem != IntPtr.Zero)
+                {
+                    NativeMethods.UnhookWinEvent(_winEventHookSystem);
+                    _winEventHookSystem = IntPtr.Zero;
+                }
+            }
+            catch { }
+            try
+            {
+                if (_winEventHookObject != IntPtr.Zero)
+                {
+                    NativeMethods.UnhookWinEvent(_winEventHookObject);
+                    _winEventHookObject = IntPtr.Zero;
+                }
+            }
+            catch { }
+        }
+
+        private void OnWinEvent(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
+        {
+            if (_isDismissing || _splashHwnd == IntPtr.Zero) return;
+            if (eventType >= NativeMethods.EVENT_OBJECT_SHOW && idObject != 0) return;
+            if (hwnd == _splashHwnd) return;
+            if (eventType != NativeMethods.EVENT_SYSTEM_FOREGROUND && hwnd != IntPtr.Zero)
+            {
+                uint pid;
+                NativeMethods.GetWindowThreadProcessId(hwnd, out pid);
+                if (!GetRealAntigravityPids().Contains(pid)) return;
+                if (eventType == NativeMethods.EVENT_SYSTEM_MINIMIZESTART || eventType == NativeMethods.EVENT_OBJECT_HIDE)
+                {
+                    _missingRealWindowSince = DateTime.UtcNow.AddSeconds(-1);
+                }
+            }
+            SyncWindowToRealAntigravity();
         }
 
         private HashSet<uint> GetRealAntigravityPids()
@@ -1189,6 +1449,25 @@ namespace AntigravitySkinLauncher
             return bestHwnd;
         }
 
+        private IntPtr ResolveInsertAfterForRealWindow(IntPtr realHwnd)
+        {
+            IntPtr cur = NativeMethods.GetWindow(realHwnd, NativeMethods.GW_HWNDPREV);
+            int guard = 0;
+            while (cur != IntPtr.Zero && guard++ < 64)
+            {
+                if (cur != _splashHwnd)
+                {
+                    int ex = NativeMethods.GetWindowLong(cur, NativeMethods.GWL_EXSTYLE);
+                    if ((ex & NativeMethods.WS_EX_TOPMOST) == 0)
+                    {
+                        return cur;
+                    }
+                }
+                cur = NativeMethods.GetWindow(cur, NativeMethods.GW_HWNDPREV);
+            }
+            return NativeMethods.HWND_NOTOPMOST;
+        }
+
         private void SyncWindowToRealAntigravity()
         {
             if (_isDismissing || _splashHwnd == IntPtr.Zero) return;
@@ -1203,27 +1482,92 @@ namespace AntigravitySkinLauncher
             NativeMethods.RECT rawRect;
             IntPtr realHwnd = FindBestAntigravityWindow(out rawRect);
 
-            // 检查焦点归属：用户切到外部软件时降级非置顶，绝不遮挡其他程序
-            IntPtr fg = NativeMethods.GetForegroundWindow();
-            bool shouldBeTopMost = true;
-            if (fg != IntPtr.Zero && fg != _splashHwnd && realHwnd != IntPtr.Zero)
-            {
-                uint fgPid;
-                NativeMethods.GetWindowThreadProcessId(fg, out fgPid);
-                HashSet<uint> pids = GetRealAntigravityPids();
-                shouldBeTopMost = pids.Contains(fgPid);
-            }
-
             if (realHwnd == IntPtr.Zero)
             {
-                if (shouldBeTopMost != _isTopMost)
+                if (_hasSeenRealWindow)
                 {
-                    _isTopMost = shouldBeTopMost;
+                    if (!_missingRealWindowSince.HasValue)
+                    {
+                        _missingRealWindowSince = DateTime.UtcNow;
+                    }
+                    if ((DateTime.UtcNow - _missingRealWindowSince.Value).TotalMilliseconds >= 60)
+                    {
+                        if (_isSplashVisible)
+                        {
+                            NativeMethods.ShowWindow(_splashHwnd, NativeMethods.SW_HIDE);
+                            _isSplashVisible = false;
+                        }
+                    }
+                }
+                else
+                {
+                    IntPtr fg = NativeMethods.GetForegroundWindow();
+                    if (fg != IntPtr.Zero && fg != _splashHwnd)
+                    {
+                        uint fgPid;
+                        NativeMethods.GetWindowThreadProcessId(fg, out fgPid);
+                        if (!GetRealAntigravityPids().Contains(fgPid))
+                        {
+                            if (_isSplashVisible)
+                            {
+                                NativeMethods.ShowWindow(_splashHwnd, NativeMethods.SW_HIDE);
+                                _isSplashVisible = false;
+                            }
+                            return;
+                        }
+                    }
+                    if (!_isSplashVisible && !_isUserDragging)
+                    {
+                        NativeMethods.ShowWindow(_splashHwnd, NativeMethods.SW_SHOWNA);
+                        _isSplashVisible = true;
+                    }
+                }
+                return;
+            }
+
+            _hasSeenRealWindow = true;
+            _missingRealWindowSince = null;
+
+            if (_hasUserOverrideBounds && !_isUserDragging)
+            {
+                NativeMethods.RECT curWinRect;
+                if (NativeMethods.GetWindowRect(realHwnd, out curWinRect))
+                {
+                    int borderLeft = rawRect.Left - curWinRect.Left;
+                    int borderTop = rawRect.Top - curWinRect.Top;
+                    NativeMethods.SetWindowPos(
+                        realHwnd,
+                        IntPtr.Zero,
+                        _userOverrideLeft - borderLeft,
+                        _userOverrideTop - borderTop,
+                        0,
+                        0,
+                        NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE
+                    );
+                    FindBestAntigravityWindow(out rawRect);
+                }
+                _hasUserOverrideBounds = false;
+            }
+
+            if (!_isSplashVisible)
+            {
+                NativeMethods.ShowWindow(_splashHwnd, NativeMethods.SW_SHOWNA);
+                _isSplashVisible = true;
+            }
+
+            IntPtr insertAfter = ResolveInsertAfterForRealWindow(realHwnd);
+            bool zOrderNeedsSync = _isTopMost || (NativeMethods.GetWindow(realHwnd, NativeMethods.GW_HWNDPREV) != _splashHwnd);
+
+            if (_isUserDragging)
+            {
+                if (zOrderNeedsSync)
+                {
+                    _isTopMost = false;
                     NativeMethods.SetWindowPos(
                         _splashHwnd,
-                        shouldBeTopMost ? NativeMethods.HWND_TOPMOST : NativeMethods.HWND_NOTOPMOST,
+                        insertAfter,
                         0, 0, 0, 0,
-                        NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE
+                        NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_NOOWNERZORDER
                     );
                 }
                 return;
@@ -1239,16 +1583,19 @@ namespace AntigravitySkinLauncher
                 Math.Abs(_lastBounds.Right - target.Right) > 1 ||
                 Math.Abs(_lastBounds.Bottom - target.Bottom) > 1;
 
-            if (boundsChanged || shouldBeTopMost != _isTopMost)
+            if (boundsChanged || zOrderNeedsSync)
             {
                 _lastBounds = target;
                 _hasLastBounds = true;
-                _isTopMost = shouldBeTopMost;
+                _isTopMost = false;
 
                 uint flags = NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_NOOWNERZORDER;
+                if (!zOrderNeedsSync) flags |= NativeMethods.SWP_NOZORDER;
+                if (!boundsChanged) flags |= NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE;
+
                 NativeMethods.SetWindowPos(
                     _splashHwnd,
-                    shouldBeTopMost ? NativeMethods.HWND_TOPMOST : NativeMethods.HWND_NOTOPMOST,
+                    insertAfter,
                     target.Left,
                     target.Top,
                     target.Right - target.Left,
@@ -1300,6 +1647,14 @@ namespace AntigravitySkinLauncher
             _isReadySignaled = true;
             if (_pollTimer != null) { _pollTimer.Stop(); _pollTimer = null; }
             if (_fallbackTimer != null) { _fallbackTimer.Stop(); _fallbackTimer = null; }
+
+            NativeMethods.RECT rCheck;
+            bool hiddenOrMinimized = _hasSeenRealWindow && FindBestAntigravityWindow(out rCheck) == IntPtr.Zero;
+            if (hiddenOrMinimized)
+            {
+                DismissSplashAndRevealApp(activateTarget: false);
+                return;
+            }
 
             if (!_isBootAnimationMode)
             {
@@ -1376,7 +1731,7 @@ namespace AntigravitySkinLauncher
                 }
             }
 
-            if (_splashHwnd == IntPtr.Zero || _window == null)
+            if (_splashHwnd == IntPtr.Zero || _window == null || !_isSplashVisible)
             {
                 FinalizeTeardown();
                 return;
@@ -1391,7 +1746,7 @@ namespace AntigravitySkinLauncher
             _fadeTimer.Interval = TimeSpan.FromMilliseconds(16);
             _fadeTimer.Tick += delegate
             {
-                double progress = (DateTime.UtcNow - _fadeStart).TotalMilliseconds / 220.0;
+                double progress = (DateTime.UtcNow - _fadeStart).TotalMilliseconds / 180.0;
                 if (progress >= 1.0)
                 {
                     _fadeTimer.Stop();
@@ -1408,6 +1763,7 @@ namespace AntigravitySkinLauncher
 
         private void FinalizeTeardown()
         {
+            UninstallWinEventHooks();
             try
             {
                 if (_mediaElement != null)

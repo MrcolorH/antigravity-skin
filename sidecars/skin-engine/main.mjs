@@ -63,9 +63,13 @@ const BOOT_VIDEOS_DIR = path.join(VIDEOS_DIR, 'boot');
 const BOOT_PATCH_MARKER = 'agy-video-boot-host';
 const SELF_HEAL_STATE_FILE = path.join(PLUGIN_ROOT, 'state', 'boot-patch.json');
 const MAC_SPLASH_STATE_FILE = path.join(os.homedir(), '.gemini', 'antigravity', 'sidecar_data', 'antigravity-skin', 'launcher-splash-state.json');
+const LAUNCHER_WINDOW_INTENT_FILE = path.join(os.homedir(), '.gemini', 'antigravity', 'sidecar_data', 'antigravity-skin', 'launcher-window-intent.json');
+const SKIN_ENGINE_PORT_FILE = path.join(os.homedir(), '.gemini', 'antigravity', 'sidecar_data', 'antigravity-skin', 'skin-engine-port.json');
 let __bootPatchCache = { at: 0, value: null };
 let __signatureCache = { at: 0, key: '', value: null };
 let __restoreInProgressUntil = 0;
+let __lastAppliedWindowIntentToken = '';
+let __lastAppliedWindowIntentSeq = 0;
 
 function readActiveLauncherSplashEntry() {
   if (process.platform !== 'darwin' && process.platform !== 'win32') return null;
@@ -104,10 +108,70 @@ function markMacLauncherSplashReady() {
   } catch (_) {}
 }
 
+function readActiveLauncherWindowIntent() {
+  if (process.platform !== 'darwin' && process.platform !== 'win32') return null;
+  try {
+    if (!fs.existsSync(LAUNCHER_WINDOW_INTENT_FILE)) return null;
+    const intent = JSON.parse(fs.readFileSync(LAUNCHER_WINDOW_INTENT_FILE, 'utf8'));
+    if (!intent || !Number.isFinite(Number(intent.x)) || !Number.isFinite(Number(intent.y))) return null;
+    const ageMs = Date.now() - Number(intent.updatedAt || 0);
+    if (Number.isFinite(ageMs) && (ageMs < 0 || ageMs > 60000)) return null;
+    if (fs.existsSync(MAC_SPLASH_STATE_FILE)) {
+      try {
+        const state = JSON.parse(fs.readFileSync(MAC_SPLASH_STATE_FILE, 'utf8'));
+        if (state && state.launchToken && intent.launchToken && state.launchToken !== intent.launchToken) {
+          return null;
+        }
+      } catch (_) {}
+    }
+    return {
+      launchToken: String(intent.launchToken || ''),
+      x: Math.round(Number(intent.x)),
+      y: Math.round(Number(intent.y)),
+      seq: Number(intent.seq || 0)
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+async function applyWindowMoveToSession(send, x, y) {
+  if (typeof send !== 'function' || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+  try {
+    await send('Runtime.evaluate', {
+      expression: `try { window.moveTo(${Math.round(x)}, ${Math.round(y)}); } catch (_) {}`,
+      returnByValue: true
+    });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function applyPendingLauncherWindowIntent(send) {
+  const intent = readActiveLauncherWindowIntent();
+  if (!intent) return false;
+  if (
+    intent.launchToken &&
+    intent.launchToken === __lastAppliedWindowIntentToken &&
+    intent.seq > 0 &&
+    intent.seq < __lastAppliedWindowIntentSeq
+  ) {
+    return false;
+  }
+  const ok = await applyWindowMoveToSession(send, intent.x, intent.y);
+  if (ok) {
+    if (intent.launchToken) __lastAppliedWindowIntentToken = intent.launchToken;
+    if (intent.seq > 0) __lastAppliedWindowIntentSeq = intent.seq;
+  }
+  return ok;
+}
+
 async function notifyMacLauncherSplashReadyAfterPaint(send, cfg) {
   if (process.platform !== 'darwin' && process.platform !== 'win32') return;
   const entry = readActiveLauncherSplashEntry();
   if (!entry || (!entry.bootHandledByLauncher && !entry.splashMaskOnly)) return;
+  await applyPendingLauncherWindowIntent(send);
   if (entry.splashMaskOnly) {
     if (typeof send === 'function') {
       const deadline = Date.now() + 1800;
@@ -1593,6 +1657,82 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // API: 启动器窗口拖动实时同步 / 窗口动作透传（供原生启动器遮罩与底层 Electron 窗口双向对齐）
+  if (url.pathname === '/api/launcher/window-bounds' && req.method === 'POST') {
+    let body = '';
+    req.on('data', chunk => body += chunk);
+    req.on('end', async () => {
+      try {
+        const payload = JSON.parse(body || '{}');
+        const x = Number(payload?.x);
+        const y = Number(payload?.y);
+        const seq = Number(payload?.seq || 0);
+        const launchToken = String(payload?.launchToken || '');
+        if (!Number.isFinite(x) || !Number.isFinite(y)) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'invalid_bounds' }));
+          return;
+        }
+        if (
+          launchToken &&
+          launchToken === __lastAppliedWindowIntentToken &&
+          seq > 0 &&
+          seq < __lastAppliedWindowIntentSeq
+        ) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: true, stale: true, applied: 0 }));
+          return;
+        }
+        if (launchToken) __lastAppliedWindowIntentToken = launchToken;
+        if (seq > 0) __lastAppliedWindowIntentSeq = seq;
+        let applied = 0;
+        for (const session of activeSessions.values()) {
+          if (await applyWindowMoveToSession(session.send, x, y)) applied++;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, applied }));
+      } catch (e) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: e.message }));
+      }
+    });
+    return;
+  }
+
+  if (url.pathname === '/api/launcher/window-action' && req.method === 'POST') {
+    let body = '';
+    req.on('data', chunk => body += chunk);
+    req.on('end', async () => {
+      try {
+        const payload = JSON.parse(body || '{}');
+        const action = String(payload?.action || '');
+        let expr = '';
+        if (action === 'minimize') {
+          expr = 'try { window.electronNative?.minimize?.(); } catch (_) {}';
+        } else if (action === 'close') {
+          expr = 'try { window.electronNative?.close?.(); } catch (_) {}';
+        } else {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'unsupported_action' }));
+          return;
+        }
+        let applied = 0;
+        for (const session of activeSessions.values()) {
+          try {
+            await session.send('Runtime.evaluate', { expression: expr, returnByValue: true });
+            applied++;
+          } catch (_) {}
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, applied }));
+      } catch (e) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: e.message }));
+      }
+    });
+    return;
+  }
+
   // API: 跨平台开屏动画完成通知（所有未打补丁宿主对称解除底层 CDP 视口置黑覆盖）
   if (url.pathname === '/api/boot-finished' && req.method === 'POST') {
     for (const [id, session] of activeSessions.entries()) {
@@ -3067,6 +3207,9 @@ function startServer(targetPort = HTTP_PORT, retries = 5) {
       if (isAlive) {
         console.log(`[Skin Engine] Verified active daemon running on http://127.0.0.1:${targetPort}.`);
         HTTP_PORT = targetPort;
+        try {
+          writeJsonAtomic(SKIN_ENGINE_PORT_FILE, { port: HTTP_PORT, updatedAt: Date.now() });
+        } catch (_) {}
         return;
       }
 
@@ -3087,6 +3230,9 @@ function startServer(targetPort = HTTP_PORT, retries = 5) {
     const addr = server.address();
     HTTP_PORT = typeof addr === 'object' && addr ? addr.port : targetPort;
     console.log(`[Skin Engine] Local media & config server running on http://127.0.0.1:${HTTP_PORT}`);
+    try {
+      writeJsonAtomic(SKIN_ENGINE_PORT_FILE, { port: HTTP_PORT, pid: process.pid, updatedAt: Date.now() });
+    } catch (_) {}
     try { optimizeVideoAssets(); } catch (_) {}
     setTimeout(() => { try { runBootPatchSentinel(HTTP_PORT); } catch (_) {} }, 100);
   });
@@ -3490,6 +3636,7 @@ function createCdpSession(target, port) {
         });
       }
     } catch (_) {}
+    await applyPendingLauncherWindowIntent(send);
     await executeInjection();
     notifyMacLauncherSplashReadyAfterPaint(send, readConfig()).catch(() => {});
   };
@@ -3587,7 +3734,8 @@ function createCdpSession(target, port) {
         if (ageMs > 20000 && session.unhealthyCount >= 3) {
           console.log(`[Skin Engine] Target ${targetId} lost skin or state out-of-sync (3 consecutive fails), auto-healing...`);
           session.unhealthyCount = 0;
-          await executeInjection();
+          await applyPendingLauncherWindowIntent(send);
+    await executeInjection();
     notifyMacLauncherSplashReadyAfterPaint(send, readConfig()).catch(() => {});
         }
       } else {

@@ -43,8 +43,8 @@ test('v0.3.4: manifests and config defaults enforce zero-patch default', () => {
   const plugin = JSON.parse(readText('plugin.json'));
   const defCfg = JSON.parse(readText('config.default.json'));
 
-  assert.equal(pkg.version, '0.3.7');
-  assert.equal(plugin.version, '0.3.7');
+  assert.equal(pkg.version, '0.3.8');
+  assert.equal(plugin.version, '0.3.8');
   assert.equal(defCfg.features.kernelInjection, false);
   assert.equal(defCfg.features.macLauncherMode, 'agent');
   assert.equal(normalizeMacLauncherMode('isolate'), 'agent');
@@ -384,6 +384,60 @@ test('win32: Windows native splash launcher contract and local csc compilation',
       assert.equal(res2.cached, true);
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  }
+});
+
+test('splash launcher: seamless drag sync, hide/minimize coupling, and zero overhang', async () => {
+  const swiftSrc = readText('scripts/mac-splash-launcher.swift');
+  assert.ok(swiftSrc.includes('edgePadding: CGFloat = 0.0'), 'macOS splash should not overhang by 3px');
+  assert.ok(!swiftSrc.includes('.canJoinAllSpaces'), 'macOS splash must not float across all Spaces');
+  assert.ok(swiftSrc.includes('didHideApplicationNotification'));
+  assert.ok(swiftSrc.includes('didUnhideApplicationNotification'));
+  assert.ok(!swiftSrc.includes('AXIsProcessTrusted'), 'macOS launcher must not trigger sensitive Accessibility TCC prompt');
+  assert.ok(!swiftSrc.includes('ApplicationServices'), 'macOS launcher must not link ApplicationServices Accessibility');
+  assert.ok(swiftSrc.includes('performKeyEquivalent(with:'));
+  assert.ok(swiftSrc.includes('order(.above, relativeTo:'));
+  assert.ok(swiftSrc.includes('skin-engine-port.json'));
+  assert.ok(swiftSrc.includes('onPointerDown'));
+  assert.ok(swiftSrc.includes('bringRealAppToFrontBeneathSplash'));
+  assert.ok(swiftSrc.includes('isActivatingRealAppUntil'));
+  assert.ok(swiftSrc.includes('onReadyClickDismiss'));
+
+  const csSrc = readText('scripts/win-splash-launcher.cs');
+  assert.ok(csSrc.includes('EdgePaddingDip = 0'), 'Windows splash should align 1:1 without overhang');
+  assert.ok(csSrc.includes('SetWinEventHook'));
+  assert.ok(csSrc.includes('UnhookWinEvent'));
+  assert.ok(csSrc.includes('GW_HWNDPREV'));
+  assert.ok(csSrc.includes('SW_HIDE'));
+  assert.ok(csSrc.includes('SW_SHOWNA'));
+  assert.ok(csSrc.includes('OnWindowMouseMove'));
+  assert.ok(csSrc.includes('OnWindowMouseUp'));
+  assert.ok(csSrc.includes('CaptureMouse'));
+
+  const skinSrc = readText('sidecars/skin-engine/main.mjs');
+  assert.ok(skinSrc.includes('LAUNCHER_WINDOW_INTENT_FILE'));
+  assert.ok(skinSrc.includes('SKIN_ENGINE_PORT_FILE'));
+  assert.ok(skinSrc.includes('applyPendingLauncherWindowIntent'));
+  assert.ok(skinSrc.includes('/api/launcher/window-bounds'));
+  assert.ok(skinSrc.includes('/api/launcher/window-action'));
+  assert.ok(skinSrc.includes('window.moveTo'));
+
+  if (process.platform === 'darwin') {
+    const { execFileSync } = await import('node:child_process');
+    const tmpBin = path.join(os.tmpdir(), `agy-mac-splash-test-${process.pid}`);
+    try {
+      execFileSync('swiftc', [
+        '-O',
+        '-framework', 'AppKit',
+        '-framework', 'WebKit',
+        '-framework', 'CoreGraphics',
+        path.resolve('scripts/mac-splash-launcher.swift'),
+        '-o', tmpBin
+      ], { encoding: 'utf8' });
+      assert.ok(fs.existsSync(tmpBin));
+    } finally {
+      try { fs.rmSync(tmpBin, { force: true }); } catch (_) {}
     }
   }
 });
