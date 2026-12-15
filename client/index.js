@@ -890,6 +890,9 @@
 
         document.querySelectorAll('.user-bubble-toggle-btn, .agy-user-collapse-btn, [data-agy-collapse-btn]').forEach(b => b.remove());
         document.querySelectorAll('.user-bubble-card').forEach(el => el.classList.remove('user-bubble-card'));
+        document.querySelectorAll('[data-agy-nav-reserve]').forEach(el => {
+          el.removeAttribute('data-agy-nav-reserve');
+        });
         document.querySelectorAll('[data-user-collapsed], [data-user-collapsible], [data-has-text], [data-agy-enhanced], [data-agy-collapsed]').forEach(el => {
           el.removeAttribute('data-user-collapsed');
           el.removeAttribute('data-user-collapsible');

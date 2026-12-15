@@ -2496,6 +2496,9 @@ export function initWallpaper(options = {}) {
           requestEndSessionSwitch();
         });
       }
+      if (window.__agyNavReserveController && typeof window.__agyNavReserveController.sync === 'function') {
+        window.__agyNavReserveController.sync();
+      }
     }
 
     // 关键优化：pointerdown / mousedown / click 统一超前感知触发！
@@ -2612,6 +2615,142 @@ export function initWallpaper(options = {}) {
   const paginationEngine = createSessionTransitionManager();
   window.__agyPaginationEngine = paginationEngine;
   paginationEngine.check();
+
+  // 展开侧边栏或窄窗下自动为左侧对话节点导览轨保留呼吸间距，避免原生因间隙 < 40px 隐藏圆点
+  function createConversationNavReserveController() {
+    const observedTargets = new WeakSet();
+    let navResizeObserver = null;
+    let syncRaf = null;
+    let nudgeTimer = null;
+
+    function nudgeRailIfStale(cv) {
+      if (isDestroyed || !cv) return;
+      const navRail = cv.querySelector('[data-testid="conversation-navigator"]');
+      const vp = cv.querySelector('[data-testid="autoscroll-viewport"]');
+      const ga = vp ? vp.firstElementChild : null;
+      if (!navRail || !ga) return;
+      if (navRail.getAttribute('data-fits') !== 'false') return;
+      if (navRail.getAttribute('data-too-short') === 'true') return;
+      const gap = ga.getBoundingClientRect().left - navRail.getBoundingClientRect().right;
+      if (gap >= 40 && navRail.style) {
+        // 某些中间窗宽下 Ga 宽度不变仅水平平移，原生 ResizeObserver 不会自动触发；微调 0.01rem 并在下一帧恢复以唤醒原生状态同步
+        navRail.style.width = '1.76rem';
+        requestAnimationFrame(() => {
+          if (!isDestroyed && navRail && navRail.style) {
+            navRail.style.width = '';
+          }
+        });
+      }
+    }
+
+    function evaluateConversationView(cv) {
+      if (!cv || typeof cv.querySelector !== 'function') return;
+      const navRail = cv.querySelector('[data-testid="conversation-navigator"]');
+      const vp = cv.querySelector('[data-testid="autoscroll-viewport"]');
+      const ga = vp ? vp.firstElementChild : null;
+
+      if (!navRail || !vp || !ga || navRail.getAttribute('data-too-short') === 'true') {
+        if (cv.hasAttribute('data-agy-nav-reserve')) {
+          cv.removeAttribute('data-agy-nav-reserve');
+        }
+        return;
+      }
+
+      const vpWidth = vp.clientWidth || vp.getBoundingClientRect().width;
+      if (!vpWidth || vpWidth <= 200) {
+        if (cv.hasAttribute('data-agy-nav-reserve')) {
+          cv.removeAttribute('data-agy-nav-reserve');
+        }
+        return;
+      }
+
+      const vpCS = getComputedStyle(vp);
+      const padRight = parseFloat(vpCS.paddingRight) || 16;
+      const gaCS = getComputedStyle(ga);
+      const maxWStr = gaCS.maxWidth || '';
+      const maxW = (!maxWStr || maxWStr === 'none' || maxWStr.endsWith('%'))
+        ? Infinity
+        : parseFloat(maxWStr);
+      const basePadLeft = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const naturalGaLeft = Number.isFinite(maxW)
+        ? basePadLeft + Math.max(0, (vpWidth - basePadLeft - padRight - maxW) / 2)
+        : basePadLeft;
+      const railWidth = navRail.getBoundingClientRect().width || 28;
+      const needsReserve = (naturalGaLeft - railWidth) < 44;
+
+      if (needsReserve) {
+        if (cv.getAttribute('data-agy-nav-reserve') !== 'true') {
+          cv.setAttribute('data-agy-nav-reserve', 'true');
+        }
+        if (navRail.getAttribute('data-fits') === 'false') {
+          clearTimeout(nudgeTimer);
+          nudgeTimer = setTimeout(() => nudgeRailIfStale(cv), 560);
+        }
+      } else if (cv.hasAttribute('data-agy-nav-reserve')) {
+        cv.removeAttribute('data-agy-nav-reserve');
+      }
+    }
+
+    function sync() {
+      if (isDestroyed) return;
+      const views = document.querySelectorAll('[data-testid="conversation-view"]');
+      if (!views.length) return;
+      if (typeof ResizeObserver === 'function' && !navResizeObserver) {
+        navResizeObserver = new ResizeObserver(() => {
+          if (syncRaf) return;
+          syncRaf = requestAnimationFrame(() => {
+            syncRaf = null;
+            sync();
+          });
+        });
+      }
+      views.forEach((cv) => {
+        const vp = cv.querySelector('[data-testid="autoscroll-viewport"]');
+        const navRail = cv.querySelector('[data-testid="conversation-navigator"]');
+        if (navResizeObserver) {
+          if (!observedTargets.has(cv)) {
+            observedTargets.add(cv);
+            navResizeObserver.observe(cv);
+          }
+          if (vp && !observedTargets.has(vp)) {
+            observedTargets.add(vp);
+            navResizeObserver.observe(vp);
+          }
+          if (navRail && !observedTargets.has(navRail)) {
+            observedTargets.add(navRail);
+            navResizeObserver.observe(navRail);
+          }
+        }
+        evaluateConversationView(cv);
+      });
+    }
+
+    function destroy() {
+      clearTimeout(nudgeTimer);
+      nudgeTimer = null;
+      if (syncRaf) {
+        cancelAnimationFrame(syncRaf);
+        syncRaf = null;
+      }
+      if (navResizeObserver) {
+        try { navResizeObserver.disconnect(); } catch (_) {}
+        navResizeObserver = null;
+      }
+      document.querySelectorAll('[data-agy-nav-reserve]').forEach((el) => {
+        el.removeAttribute('data-agy-nav-reserve');
+      });
+    }
+
+    return { sync, destroy };
+  }
+
+  if (window.__agyNavReserveController) {
+    try { window.__agyNavReserveController.destroy(); } catch (e) {}
+    window.__agyNavReserveController = null;
+  }
+  const navReserveController = createConversationNavReserveController();
+  window.__agyNavReserveController = navReserveController;
+  navReserveController.sync();
   if (window.__agyWallpaperObserver) {
     try { window.__agyWallpaperObserver.disconnect(); } catch (e) {}
     window.__agyWallpaperObserver = null;
@@ -2670,6 +2809,7 @@ export function initWallpaper(options = {}) {
       }
       scheduleEnhanceUserBubbles();
       if (paginationEngine) paginationEngine.check();
+      if (navReserveController) navReserveController.sync();
       syncTitleBarOverlay();
     }, 180);
   });
@@ -2847,6 +2987,13 @@ export function initWallpaper(options = {}) {
       if (window.__agyPaginationEngine) {
         try { window.__agyPaginationEngine.destroy(); } catch (e) {}
         window.__agyPaginationEngine = null;
+      }
+      if (navReserveController) {
+        try { navReserveController.destroy(); } catch (e) {}
+      }
+      if (window.__agyNavReserveController) {
+        try { window.__agyNavReserveController.destroy(); } catch (e) {}
+        window.__agyNavReserveController = null;
       }
       if (bootFallbackTimer) {
         clearTimeout(bootFallbackTimer);

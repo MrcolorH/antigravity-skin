@@ -574,9 +574,10 @@
           background: transparent !important;
           box-shadow: none !important;
         }
-        /* 防止透明分类大标题在吸顶时与下方滚动项目文字重叠 */
-        [role="navigation"] div.bg-sidebar:has([class*="group/section-header"]),
-        [role="navigation"] div.bg-sidebar:has([data-testid="section-header"]),
+        /* 防止透明分类大标题在吸顶时与下方滚动项目文字重叠：
+           仅对当前处于 position: sticky 态的分组标题改回静态流，绝不破坏 React-Virtual 的 position: absolute 绝对定位条目 */
+        [role="navigation"] div.bg-sidebar[style*="position: sticky"],
+        [role="navigation"] div[class*="bg-sidebar"][style*="position: sticky"],
         [role="navigation"] [data-testid="section-header"],
         [role="navigation"] div[class*="group/section-header"] {
           position: static !important;
@@ -598,8 +599,7 @@
           height: 24px !important;
           padding-left: 8px !important;
           padding-right: 4px !important;
-          margin-top: 6px !important;
-          margin-bottom: 2px !important;
+          margin: 0 !important;
           display: flex !important;
           align-items: center !important;
           justify-content: space-between !important;
@@ -2481,16 +2481,24 @@
           border-color: rgba(255, 255, 255, 0.06) !important;
         }
 
-        /* 聊天中的行内代码：微光浅灰胶囊 */
-        p code:not(pre code), li code:not(pre code) {
+        /* 聊天中的行内代码：微光浅灰胶囊（覆盖正文、列表、标题、表格与引用内的行内 code） */
+        :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+        [data-markdown-root] > code:not(pre code) {
           background-color: rgba(240, 242, 246, 0.6) !important;
           border: 1px solid rgba(0, 0, 0, 0.08) !important;
           border-radius: 4px !important;
           padding: 1px 5px !important;
+          text-shadow: none !important;
         }
-        .theme-dark p code:not(pre code), .theme-dark li code:not(pre code) {
+        .theme-dark :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+        .dark :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+        html.agy-native-dark :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+        .theme-dark [data-markdown-root] > code:not(pre code),
+        .dark [data-markdown-root] > code:not(pre code),
+        html.agy-native-dark [data-markdown-root] > code:not(pre code) {
           background-color: rgba(255, 255, 255, 0.12) !important;
           border-color: rgba(255, 255, 255, 0.08) !important;
+          text-shadow: none !important;
         }
 
         /* 工具调用卡片（折叠条目等） - 高性能微光条目（零模糊开销，避免与外层 Agent 卡片嵌套） */
@@ -5671,40 +5679,41 @@ html:not(.agy-native-light) .dark div[aria-label="Agent response"] pre code {
   color: #e8eefc !important;
 }
 
-/* 行内代码胶囊 */
-[data-testid="agent-response"] p code:not(pre code),
-[data-testid="agent-response"] li code:not(pre code),
-div[data-testid="agent-response"] p code:not(pre code),
-div[data-testid="agent-response"] li code:not(pre code),
-div[aria-label="Agent response"] p code:not(pre code),
-div[aria-label="Agent response"] li code:not(pre code),
-html.agy-native-light [data-testid="agent-response"] p code:not(pre code),
-html.agy-native-light [data-testid="agent-response"] li code:not(pre code),
-html.agy-native-light div[data-testid="agent-response"] p code:not(pre code),
-html.agy-native-light div[data-testid="agent-response"] li code:not(pre code),
-html.agy-native-light div[aria-label="Agent response"] p code:not(pre code),
-html.agy-native-light div[aria-label="Agent response"] li code:not(pre code) {
+/* 行内代码胶囊（统一覆盖段落、列表、标题、表格、引用块中的所有 Markdown 行内 code） */
+[data-testid="agent-response"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+[data-testid="agent-response"] [data-markdown-root] > code:not(pre code),
+div[data-testid="agent-response"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+div[data-testid="agent-response"] [data-markdown-root] > code:not(pre code),
+div[aria-label="Agent response"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+div[aria-label="Agent response"] [data-markdown-root] > code:not(pre code),
+html.agy-native-light [data-testid="agent-response"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+html.agy-native-light [data-testid="agent-response"] [data-markdown-root] > code:not(pre code),
+html.agy-native-light div[data-testid="agent-response"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+html.agy-native-light div[data-testid="agent-response"] [data-markdown-root] > code:not(pre code),
+html.agy-native-light div[aria-label="Agent response"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+html.agy-native-light div[aria-label="Agent response"] [data-markdown-root] > code:not(pre code) {
   background-color: rgba(250, 251, 255, 0.92) !important;
   border: 1px solid rgba(0, 0, 0, 0.10) !important;
   color: #0b1220 !important;
   text-shadow: none !important;
 }
 
-html.agy-native-dark [data-testid="agent-response"] p code:not(pre code),
-html.agy-native-dark [data-testid="agent-response"] li code:not(pre code),
-html.agy-native-dark div[data-testid="agent-response"] p code:not(pre code),
-html.agy-native-dark div[data-testid="agent-response"] li code:not(pre code),
-html.agy-native-dark div[aria-label="Agent response"] p code:not(pre code),
-html.agy-native-dark div[aria-label="Agent response"] li code:not(pre code),
-html:not(.agy-native-light) .dark [data-testid="agent-response"] p code:not(pre code),
-html:not(.agy-native-light) .dark [data-testid="agent-response"] li code:not(pre code),
-html:not(.agy-native-light) .dark div[data-testid="agent-response"] p code:not(pre code),
-html:not(.agy-native-light) .dark div[data-testid="agent-response"] li code:not(pre code),
-html:not(.agy-native-light) .dark div[aria-label="Agent response"] p code:not(pre code),
-html:not(.agy-native-light) .dark div[aria-label="Agent response"] li code:not(pre code) {
+html.agy-native-dark [data-testid="agent-response"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+html.agy-native-dark [data-testid="agent-response"] [data-markdown-root] > code:not(pre code),
+html.agy-native-dark div[data-testid="agent-response"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+html.agy-native-dark div[data-testid="agent-response"] [data-markdown-root] > code:not(pre code),
+html.agy-native-dark div[aria-label="Agent response"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+html.agy-native-dark div[aria-label="Agent response"] [data-markdown-root] > code:not(pre code),
+html:not(.agy-native-light) .dark [data-testid="agent-response"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+html:not(.agy-native-light) .dark [data-testid="agent-response"] [data-markdown-root] > code:not(pre code),
+html:not(.agy-native-light) .dark div[data-testid="agent-response"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+html:not(.agy-native-light) .dark div[data-testid="agent-response"] [data-markdown-root] > code:not(pre code),
+html:not(.agy-native-light) .dark div[aria-label="Agent response"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+html:not(.agy-native-light) .dark div[aria-label="Agent response"] [data-markdown-root] > code:not(pre code) {
   background-color: rgba(255, 255, 255, 0.14) !important;
   border-color: rgba(255, 255, 255, 0.14) !important;
   color: #eaf2ff !important;
+  text-shadow: none !important;
 }
 
 /* 链接 */
@@ -6314,34 +6323,76 @@ html.agy-chat-native.agy-native-dark div.flex.flex-col:has(> [data-testid="turn-
   border: 1px solid rgba(255, 255, 255, 0.12) !important;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.20) !important;
 }
-html.agy-chat-native [data-testid="conversation-view"] p code:not(pre code),
-html.agy-chat-native [data-testid="conversation-view"] li code:not(pre code),
-html.agy-chat-native [data-testid="agent-response"] p code:not(pre code),
-html.agy-chat-native [data-testid="agent-response"] li code:not(pre code),
-html.agy-chat-native.agy-native-light [data-testid="conversation-view"] p code:not(pre code),
-html.agy-chat-native.agy-native-light [data-testid="conversation-view"] li code:not(pre code),
-html.agy-chat-native.agy-native-light [data-testid="agent-response"] p code:not(pre code),
-html.agy-chat-native.agy-native-light [data-testid="agent-response"] li code:not(pre code) {
-  background-color: rgba(255, 255, 255, 0.70) !important;
-  border: 1px solid rgba(15, 23, 42, 0.09) !important;
+html.agy-chat-native [data-testid="conversation-view"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+html.agy-chat-native [data-testid="conversation-view"] [data-markdown-root] > code:not(pre code),
+html.agy-chat-native [data-testid="agent-response"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+html.agy-chat-native [data-testid="agent-response"] [data-markdown-root] > code:not(pre code),
+html.agy-chat-native.agy-native-light [data-testid="conversation-view"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+html.agy-chat-native.agy-native-light [data-testid="conversation-view"] [data-markdown-root] > code:not(pre code),
+html.agy-chat-native.agy-native-light [data-testid="agent-response"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+html.agy-chat-native.agy-native-light [data-testid="agent-response"] [data-markdown-root] > code:not(pre code) {
+  background-color: rgba(255, 255, 255, 0.72) !important;
+  border: 1px solid rgba(15, 23, 42, 0.10) !important;
+  border-radius: 5px !important;
+  padding: 1px 5px !important;
   color: #0f172a !important;
   text-shadow: none !important;
 }
-html.agy-chat-native.agy-native-dark [data-testid="conversation-view"] p code:not(pre code),
-html.agy-chat-native.agy-native-dark [data-testid="conversation-view"] li code:not(pre code),
-html.agy-chat-native.agy-native-dark [data-testid="agent-response"] p code:not(pre code),
-html.agy-chat-native.agy-native-dark [data-testid="agent-response"] li code:not(pre code),
-html.agy-chat-native .dark [data-testid="conversation-view"] p code:not(pre code),
-html.agy-chat-native .dark [data-testid="conversation-view"] li code:not(pre code),
-html.agy-chat-native .dark [data-testid="agent-response"] p code:not(pre code),
-html.agy-chat-native .dark [data-testid="agent-response"] li code:not(pre code),
-html.agy-chat-native .theme-dark [data-testid="conversation-view"] p code:not(pre code),
-html.agy-chat-native .theme-dark [data-testid="conversation-view"] li code:not(pre code),
-html.agy-chat-native .theme-dark [data-testid="agent-response"] p code:not(pre code),
-html.agy-chat-native .theme-dark [data-testid="agent-response"] li code:not(pre code) {
-  background-color: rgba(255, 255, 255, 0.13) !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+html.agy-chat-native.agy-native-dark [data-testid="conversation-view"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+html.agy-chat-native.agy-native-dark [data-testid="conversation-view"] [data-markdown-root] > code:not(pre code),
+html.agy-chat-native.agy-native-dark [data-testid="agent-response"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+html.agy-chat-native.agy-native-dark [data-testid="agent-response"] [data-markdown-root] > code:not(pre code),
+html.agy-chat-native .dark [data-testid="conversation-view"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+html.agy-chat-native .dark [data-testid="conversation-view"] [data-markdown-root] > code:not(pre code),
+html.agy-chat-native .dark [data-testid="agent-response"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+html.agy-chat-native .dark [data-testid="agent-response"] [data-markdown-root] > code:not(pre code),
+html.agy-chat-native .theme-dark [data-testid="conversation-view"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+html.agy-chat-native .theme-dark [data-testid="conversation-view"] [data-markdown-root] > code:not(pre code),
+html.agy-chat-native .theme-dark [data-testid="agent-response"] :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, summary, dt, dd) code:not(pre code),
+html.agy-chat-native .theme-dark [data-testid="agent-response"] [data-markdown-root] > code:not(pre code) {
+  background-color: rgba(15, 23, 42, 0.52) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-radius: 5px !important;
+  padding: 1px 5px !important;
   color: #eaf2ff !important;
+  text-shadow: none !important;
+}
+
+/* 19.6 展开侧边栏/窄窗时为左侧对话节点导览轨保留最小呼吸区，并强化节点圆点与悬浮卡片可读性 */
+[data-testid="conversation-view"][data-agy-nav-reserve="true"] {
+  --conversation-nav-reserve: max(3.5rem, calc(44px + 0.75rem)) !important;
+}
+html.agy-dark-wallpaper [data-testid="conversation-navigator"] [data-testid="conversation-navigator-turn"] > span {
+  background-color: rgba(255, 255, 255, 0.45) !important;
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.55) !important;
+}
+html.agy-dark-wallpaper [data-testid="conversation-navigator"] [data-testid="conversation-navigator-turn"]:hover > span,
+html.agy-dark-wallpaper [data-testid="conversation-navigator"] [data-testid="conversation-navigator-turn"][data-active="true"] > span {
+  background-color: #ffffff !important;
+  box-shadow: 0 0 5px rgba(0, 0, 0, 0.75) !important;
+}
+html.agy-light-wallpaper [data-testid="conversation-navigator"] [data-testid="conversation-navigator-turn"] > span {
+  background-color: rgba(15, 23, 42, 0.34) !important;
+  box-shadow: 0 0 3px rgba(255, 255, 255, 0.75) !important;
+}
+html.agy-light-wallpaper [data-testid="conversation-navigator"] [data-testid="conversation-navigator-turn"]:hover > span,
+html.agy-light-wallpaper [data-testid="conversation-navigator"] [data-testid="conversation-navigator-turn"][data-active="true"] > span {
+  background-color: #0f172a !important;
+  box-shadow: 0 0 4px rgba(255, 255, 255, 0.90) !important;
+}
+[data-hover-card-popup]:has([data-testid="conversation-navigator-card"]) {
+  background-color: rgba(255, 255, 255, 0.82) !important;
+  backdrop-filter: blur(28px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.88) !important;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14) !important;
+}
+.theme-dark [data-hover-card-popup]:has([data-testid="conversation-navigator-card"]),
+.dark [data-hover-card-popup]:has([data-testid="conversation-navigator-card"]),
+html.agy-native-dark [data-hover-card-popup]:has([data-testid="conversation-navigator-card"]) {
+  background-color: rgba(18, 22, 34, 0.84) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.50) !important;
 }
 
 /* 底部输入框：统一圆角与轻边框透感玻璃 */
