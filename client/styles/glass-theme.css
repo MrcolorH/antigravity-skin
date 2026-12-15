@@ -531,21 +531,23 @@
           border-color: rgba(255, 255, 255, 0.12) !important;
         }
 
-        /* 4. 左侧侧边栏：Vibrancy 均匀磨砂底板（兼顾壁纸氛围透出与全壁纸文字可读性） */
+        /* 4. 左侧侧边栏：轻透 Vibrancy 玻璃底板（告别厚白灰墙，兼顾壁纸透感与文字可读性） */
         div[role="navigation"],
         [role="navigation"],
         html.agy-native-light div[role="navigation"],
         html.agy-native-light [role="navigation"] {
-          background-color: rgba(248, 250, 255, 0.48) !important;
-          backdrop-filter: blur(24px) saturate(140%) !important;
-          -webkit-backdrop-filter: blur(24px) saturate(140%) !important;
-          border-right: 1px solid rgba(15, 23, 42, 0.08) !important;
+          background-color: rgba(248, 250, 255, 0.22) !important;
+          backdrop-filter: blur(22px) saturate(155%) brightness(1.06) !important;
+          -webkit-backdrop-filter: blur(22px) saturate(155%) brightness(1.06) !important;
+          border-right: 1px solid rgba(255, 255, 255, 0.24) !important;
         }
         .theme-dark [role="navigation"],
         .dark [role="navigation"],
         html.agy-native-dark div[role="navigation"],
-        html.agy-native-dark [role="navigation"] {
-          background-color: rgba(14, 18, 28, 0.52) !important;
+        html.agy-native-dark [role="navigation"],
+        html.agy-dark-wallpaper div[role="navigation"],
+        html.agy-dark-wallpaper [role="navigation"] {
+          background-color: rgba(14, 18, 28, 0.48) !important;
           backdrop-filter: blur(24px) saturate(135%) !important;
           -webkit-backdrop-filter: blur(24px) saturate(135%) !important;
           border-right: 1px solid rgba(255, 255, 255, 0.08) !important;
@@ -735,11 +737,13 @@
           opacity: 1 !important;
         }
 
-        /* 深色模式适配 */
+        /* 深色模式及深色壁纸适配 */
         .theme-dark [role="navigation"] div[class*="group/section-header"],
         .dark [role="navigation"] div[class*="group/section-header"],
+        html.agy-dark-wallpaper [role="navigation"] div[class*="group/section-header"],
         .theme-dark [role="navigation"] [data-testid="section-header"] > div,
-        .dark [role="navigation"] [data-testid="section-header"] > div {
+        .dark [role="navigation"] [data-testid="section-header"] > div,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="section-header"] > div {
           background: transparent !important;
           background-color: transparent !important;
           border: none !important;
@@ -748,8 +752,10 @@
 
         .theme-dark [role="navigation"] div[class*="group/section-header"]:hover,
         .dark [role="navigation"] div[class*="group/section-header"]:hover,
+        html.agy-dark-wallpaper [role="navigation"] div[class*="group/section-header"]:hover,
         .theme-dark [role="navigation"] [data-testid="section-header"] > div:hover,
-        .dark [role="navigation"] [data-testid="section-header"] > div:hover {
+        .dark [role="navigation"] [data-testid="section-header"] > div:hover,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="section-header"] > div:hover {
           background: transparent !important;
           background-color: transparent !important;
           border: none !important;
@@ -758,8 +764,10 @@
 
         .theme-dark [role="navigation"] [class*="group/section-header"] span,
         .dark [role="navigation"] [class*="group/section-header"] span,
+        html.agy-dark-wallpaper [role="navigation"] [class*="group/section-header"] span,
         .theme-dark [role="navigation"] [data-testid="section-header"] span,
-        .dark [role="navigation"] [data-testid="section-header"] span {
+        .dark [role="navigation"] [data-testid="section-header"] span,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="section-header"] span {
           color: rgba(226, 232, 240, 0.48) !important;
           background: transparent !important;
           background-color: transparent !important;
@@ -773,6 +781,8 @@
         .dark [role="navigation"] [class*="group/section-header"] h2 button:hover,
         .dark [role="navigation"] [class*="group/section-header"] h2 button:focus,
         .dark [role="navigation"] [class*="group/section-header"] h2 button:active,
+        html.agy-dark-wallpaper [role="navigation"] [class*="group/section-header"] h2 button,
+        html.agy-dark-wallpaper [role="navigation"] [class*="group/section-header"] h2 button:hover,
         .theme-dark [role="navigation"] [data-testid="section-header"] h2 button,
         .theme-dark [role="navigation"] [data-testid="section-header"] h2 button:hover,
         .theme-dark [role="navigation"] [data-testid="section-header"] h2 button:focus,
@@ -780,7 +790,9 @@
         .dark [role="navigation"] [data-testid="section-header"] h2 button,
         .dark [role="navigation"] [data-testid="section-header"] h2 button:hover,
         .dark [role="navigation"] [data-testid="section-header"] h2 button:focus,
-        .dark [role="navigation"] [data-testid="section-header"] h2 button:active {
+        .dark [role="navigation"] [data-testid="section-header"] h2 button:active,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="section-header"] h2 button,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="section-header"] h2 button:hover {
           color: rgba(226, 232, 240, 0.48) !important;
           background: transparent !important;
           background-color: transparent !important;
@@ -790,12 +802,16 @@
 
         .theme-dark [role="navigation"] [class*="group/section-header"] svg.transition-\\[opacity\\,transform\\],
         .dark [role="navigation"] [class*="group/section-header"] svg.transition-\\[opacity\\,transform\\],
+        html.agy-dark-wallpaper [role="navigation"] [class*="group/section-header"] svg.transition-\\[opacity\\,transform\\],
         .theme-dark [role="navigation"] [class*="group/section-header"] h2 button svg,
         .dark [role="navigation"] [class*="group/section-header"] h2 button svg,
+        html.agy-dark-wallpaper [role="navigation"] [class*="group/section-header"] h2 button svg,
         .theme-dark [role="navigation"] [data-testid="section-header"] svg.transition-\\[opacity\\,transform\\],
         .dark [role="navigation"] [data-testid="section-header"] svg.transition-\\[opacity\\,transform\\],
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="section-header"] svg.transition-\\[opacity\\,transform\\],
         .theme-dark [role="navigation"] [data-testid="section-header"] h2 button svg,
-        .dark [role="navigation"] [data-testid="section-header"] h2 button svg {
+        .dark [role="navigation"] [data-testid="section-header"] h2 button svg,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="section-header"] h2 button svg {
           color: rgba(203, 213, 225, 0.55) !important;
           opacity: 0.8 !important;
           background: transparent !important;
@@ -805,15 +821,19 @@
 
         .theme-dark [role="navigation"] [class*="group/section-header"]:hover h2 button svg,
         .dark [role="navigation"] [class*="group/section-header"]:hover h2 button svg,
+        html.agy-dark-wallpaper [role="navigation"] [class*="group/section-header"]:hover h2 button svg,
         .theme-dark [role="navigation"] [data-testid="section-header"]:hover h2 button svg,
-        .dark [role="navigation"] [data-testid="section-header"]:hover h2 button svg {
+        .dark [role="navigation"] [data-testid="section-header"]:hover h2 button svg,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="section-header"]:hover h2 button svg {
           color: rgba(226, 232, 240, 0.85) !important;
         }
 
         .theme-dark [role="navigation"] [class*="group/section-header"] h2 button svg:hover,
         .dark [role="navigation"] [class*="group/section-header"] h2 button svg:hover,
+        html.agy-dark-wallpaper [role="navigation"] [class*="group/section-header"] h2 button svg:hover,
         .theme-dark [role="navigation"] [data-testid="section-header"] h2 button svg:hover,
-        .dark [role="navigation"] [data-testid="section-header"] h2 button svg:hover {
+        .dark [role="navigation"] [data-testid="section-header"] h2 button svg:hover,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="section-header"] h2 button svg:hover {
           background-color: rgba(255, 255, 255, 0.1) !important;
           color: #ffffff !important;
           opacity: 1 !important;
@@ -821,19 +841,22 @@
         }
 
         .theme-dark [role="navigation"] [class*="group/section-header"] .flex.items-center.justify-end svg,
-        .dark [role="navigation"] [class*="group/section-header"] .flex.items-center.justify-end svg {
+        .dark [role="navigation"] [class*="group/section-header"] .flex.items-center.justify-end svg,
+        html.agy-dark-wallpaper [role="navigation"] [class*="group/section-header"] .flex.items-center.justify-end svg {
           color: rgba(203, 213, 225, 0.55) !important;
           opacity: 0.8 !important;
         }
 
         .theme-dark [role="navigation"] [class*="group/section-header"] .flex.items-center.justify-end button:hover,
-        .dark [role="navigation"] [class*="group/section-header"] .flex.items-center.justify-end button:hover {
+        .dark [role="navigation"] [class*="group/section-header"] .flex.items-center.justify-end button:hover,
+        html.agy-dark-wallpaper [role="navigation"] [class*="group/section-header"] .flex.items-center.justify-end button:hover {
           background-color: rgba(255, 255, 255, 0.1) !important;
           color: #ffffff !important;
         }
 
         .theme-dark [role="navigation"] [class*="group/section-header"] .flex.items-center.justify-end button:hover svg,
-        .dark [role="navigation"] [class*="group/section-header"] .flex.items-center.justify-end button:hover svg {
+        .dark [role="navigation"] [class*="group/section-header"] .flex.items-center.justify-end button:hover svg,
+        html.agy-dark-wallpaper [role="navigation"] [class*="group/section-header"] .flex.items-center.justify-end button:hover svg {
           color: #ffffff !important;
           opacity: 1 !important;
         }
@@ -879,10 +902,13 @@
         }
         .theme-dark [role="navigation"] [data-project-card="true"]:hover,
         .dark [role="navigation"] [data-project-card="true"]:hover,
+        html.agy-dark-wallpaper [role="navigation"] [data-project-card="true"]:hover,
         .theme-dark [role="navigation"] button[data-project-card="true"]:hover,
         .dark [role="navigation"] button[data-project-card="true"]:hover,
+        html.agy-dark-wallpaper [role="navigation"] button[data-project-card="true"]:hover,
         .theme-dark [role="navigation"] button[class*="group/headerbtn"]:hover,
-        .dark [role="navigation"] button[class*="group/headerbtn"]:hover {
+        .dark [role="navigation"] button[class*="group/headerbtn"]:hover,
+        html.agy-dark-wallpaper [role="navigation"] button[class*="group/headerbtn"]:hover {
           background-color: rgba(255, 255, 255, 0.06) !important;
           backdrop-filter: none !important;
           -webkit-backdrop-filter: none !important;
@@ -917,34 +943,46 @@
         }
         .theme-dark [role="navigation"] [data-project-card="true"],
         .dark [role="navigation"] [data-project-card="true"],
+        html.agy-dark-wallpaper [role="navigation"] [data-project-card="true"],
         .theme-dark [role="navigation"] [data-project-card="true"] span,
         .dark [role="navigation"] [data-project-card="true"] span,
+        html.agy-dark-wallpaper [role="navigation"] [data-project-card="true"] span,
         .theme-dark [role="navigation"] [class*="group/headerbtn"],
         .dark [role="navigation"] [class*="group/headerbtn"],
+        html.agy-dark-wallpaper [role="navigation"] [class*="group/headerbtn"],
         .theme-dark [role="navigation"] [class*="group/headerbtn"] span,
-        .dark [role="navigation"] [class*="group/headerbtn"] span {
+        .dark [role="navigation"] [class*="group/headerbtn"] span,
+        html.agy-dark-wallpaper [role="navigation"] [class*="group/headerbtn"] span {
           color: #e2e8f0 !important;
         }
         .theme-dark [role="navigation"] [data-project-card="true"] svg,
         .dark [role="navigation"] [data-project-card="true"] svg,
+        html.agy-dark-wallpaper [role="navigation"] [data-project-card="true"] svg,
         .theme-dark [role="navigation"] [class*="group/headerbtn"] svg,
-        .dark [role="navigation"] [class*="group/headerbtn"] svg {
+        .dark [role="navigation"] [class*="group/headerbtn"] svg,
+        html.agy-dark-wallpaper [role="navigation"] [class*="group/headerbtn"] svg {
           color: #94a3b8 !important;
         }
         .theme-dark [role="navigation"] [data-project-card="true"]:hover,
         .dark [role="navigation"] [data-project-card="true"]:hover,
+        html.agy-dark-wallpaper [role="navigation"] [data-project-card="true"]:hover,
         .theme-dark [role="navigation"] [data-project-card="true"]:hover span,
         .dark [role="navigation"] [data-project-card="true"]:hover span,
+        html.agy-dark-wallpaper [role="navigation"] [data-project-card="true"]:hover span,
         .theme-dark [role="navigation"] [class*="group/headerbtn"]:hover,
         .dark [role="navigation"] [class*="group/headerbtn"]:hover,
+        html.agy-dark-wallpaper [role="navigation"] [class*="group/headerbtn"]:hover,
         .theme-dark [role="navigation"] [class*="group/headerbtn"]:hover span,
-        .dark [role="navigation"] [class*="group/headerbtn"]:hover span {
+        .dark [role="navigation"] [class*="group/headerbtn"]:hover span,
+        html.agy-dark-wallpaper [role="navigation"] [class*="group/headerbtn"]:hover span {
           color: #ffffff !important;
         }
         .theme-dark [role="navigation"] [data-project-card="true"]:hover svg,
         .dark [role="navigation"] [data-project-card="true"]:hover svg,
+        html.agy-dark-wallpaper [role="navigation"] [data-project-card="true"]:hover svg,
         .theme-dark [role="navigation"] [class*="group/headerbtn"]:hover svg,
-        .dark [role="navigation"] [class*="group/headerbtn"]:hover svg {
+        .dark [role="navigation"] [class*="group/headerbtn"]:hover svg,
+        html.agy-dark-wallpaper [role="navigation"] [class*="group/headerbtn"]:hover svg {
           color: #cbd5e1 !important;
         }
 
@@ -999,10 +1037,13 @@
         }
         .theme-dark [role="navigation"] [data-testid="conversation-row-sidebar"][data-selected="true"],
         .dark [role="navigation"] [data-testid="conversation-row-sidebar"][data-selected="true"],
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="conversation-row-sidebar"][data-selected="true"],
         .theme-dark [role="navigation"] [data-testid="conversation-row-sidebar"].bg-sidebar-secondary,
         .dark [role="navigation"] [data-testid="conversation-row-sidebar"].bg-sidebar-secondary,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="conversation-row-sidebar"].bg-sidebar-secondary,
         .theme-dark [role="navigation"] div[data-testid="conversation-row-sidebar"][class*="bg-sidebar-secondary"],
-        .dark [role="navigation"] div[data-testid="conversation-row-sidebar"][class*="bg-sidebar-secondary"] {
+        .dark [role="navigation"] div[data-testid="conversation-row-sidebar"][class*="bg-sidebar-secondary"],
+        html.agy-dark-wallpaper [role="navigation"] div[data-testid="conversation-row-sidebar"][class*="bg-sidebar-secondary"] {
           background-color: rgba(255, 255, 255, 0.09) !important;
           background: rgba(255, 255, 255, 0.09) !important;
           backdrop-filter: none !important;
@@ -1021,10 +1062,13 @@
         }
         .theme-dark [role="navigation"] [data-testid="conversation-row-sidebar"][data-selected="true"] span.truncate,
         .dark [role="navigation"] [data-testid="conversation-row-sidebar"][data-selected="true"] span.truncate,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="conversation-row-sidebar"][data-selected="true"] span.truncate,
         .theme-dark [role="navigation"] [data-testid="conversation-row-sidebar"].bg-sidebar-secondary span.truncate,
         .dark [role="navigation"] [data-testid="conversation-row-sidebar"].bg-sidebar-secondary span.truncate,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="conversation-row-sidebar"].bg-sidebar-secondary span.truncate,
         .theme-dark [role="navigation"] [data-testid="conversation-row-sidebar"][data-selected="true"] [class*="text-secondary-foreground"],
-        .dark [role="navigation"] [data-testid="conversation-row-sidebar"][data-selected="true"] [class*="text-secondary-foreground"] {
+        .dark [role="navigation"] [data-testid="conversation-row-sidebar"][data-selected="true"] [class*="text-secondary-foreground"],
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="conversation-row-sidebar"][data-selected="true"] [class*="text-secondary-foreground"] {
           color: #ffffff !important;
           font-weight: 600 !important;
         }
@@ -1038,8 +1082,10 @@
         }
         .theme-dark [role="navigation"] [data-testid="conversation-row-sidebar"][data-selected="true"] span[class*="text-xs"],
         .dark [role="navigation"] [data-testid="conversation-row-sidebar"][data-selected="true"] span[class*="text-xs"],
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="conversation-row-sidebar"][data-selected="true"] span[class*="text-xs"],
         .theme-dark [role="navigation"] [data-testid="conversation-row-sidebar"].bg-sidebar-secondary span[class*="text-xs"],
-        .dark [role="navigation"] [data-testid="conversation-row-sidebar"].bg-sidebar-secondary span[class*="text-xs"] {
+        .dark [role="navigation"] [data-testid="conversation-row-sidebar"].bg-sidebar-secondary span[class*="text-xs"],
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="conversation-row-sidebar"].bg-sidebar-secondary span[class*="text-xs"] {
           color: #cbd5e1 !important;
           opacity: 0.9 !important;
         }
@@ -1056,10 +1102,13 @@
         }
         .theme-dark [role="navigation"] [data-testid="conversation-row-sidebar"]:hover,
         .dark [role="navigation"] [data-testid="conversation-row-sidebar"]:hover,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="conversation-row-sidebar"]:hover,
         .theme-dark [role="navigation"] [class*="hover:bg-sidebar-muted"]:hover,
         .dark [role="navigation"] [class*="hover:bg-sidebar-muted"]:hover,
+        html.agy-dark-wallpaper [role="navigation"] [class*="hover:bg-sidebar-muted"]:hover,
         .theme-dark [role="navigation"] div[class*="group"]:not([data-project-card]):not([class*="section-header"]):not([data-testid="section-header"]):hover,
-        .dark [role="navigation"] div[class*="group"]:not([data-project-card]):not([class*="section-header"]):not([data-testid="section-header"]):hover {
+        .dark [role="navigation"] div[class*="group"]:not([data-project-card]):not([class*="section-header"]):not([data-testid="section-header"]):hover,
+        html.agy-dark-wallpaper [role="navigation"] div[class*="group"]:not([data-project-card]):not([class*="section-header"]):not([data-testid="section-header"]):hover {
           background-color: rgba(255, 255, 255, 0.06) !important;
           background: rgba(255, 255, 255, 0.06) !important;
           backdrop-filter: none !important;
@@ -1117,30 +1166,36 @@
           opacity: 0.8 !important;
         }
 
-        /* 会话条目深色模式适配 */
+        /* 会话条目深色模式及深色壁纸适配 */
         .theme-dark [role="navigation"] [data-testid="conversation-row-sidebar"] span.truncate,
         .dark [role="navigation"] [data-testid="conversation-row-sidebar"] span.truncate,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="conversation-row-sidebar"] span.truncate,
         .theme-dark [role="navigation"] [data-testid="conversation-row-sidebar"] [class*="text-secondary-foreground"],
-        .dark [role="navigation"] [data-testid="conversation-row-sidebar"] [class*="text-secondary-foreground"] {
+        .dark [role="navigation"] [data-testid="conversation-row-sidebar"] [class*="text-secondary-foreground"],
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="conversation-row-sidebar"] [class*="text-secondary-foreground"] {
           color: #cbd5e1 !important;
           font-weight: 400 !important;
         }
 
         .theme-dark [role="navigation"] [data-testid="conversation-row-sidebar"]:hover span.truncate,
-        .dark [role="navigation"] [data-testid="conversation-row-sidebar"]:hover span.truncate {
+        .dark [role="navigation"] [data-testid="conversation-row-sidebar"]:hover span.truncate,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="conversation-row-sidebar"]:hover span.truncate {
           color: #ffffff !important;
         }
 
         .theme-dark [role="navigation"] [data-testid="conversation-row-sidebar"] span[class*="text-xs"],
-        .dark [role="navigation"] [data-testid="conversation-row-sidebar"] span[class*="text-xs"] {
+        .dark [role="navigation"] [data-testid="conversation-row-sidebar"] span[class*="text-xs"],
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="conversation-row-sidebar"] span[class*="text-xs"] {
           color: #94a3b8 !important;
           opacity: 0.8 !important;
         }
 
         .theme-dark [role="navigation"] button[class*="text-muted-foreground"],
         .dark [role="navigation"] button[class*="text-muted-foreground"],
+        html.agy-dark-wallpaper [role="navigation"] button[class*="text-muted-foreground"],
         .theme-dark [role="navigation"] button[class*="opacity-75"],
-        .dark [role="navigation"] button[class*="opacity-75"] {
+        .dark [role="navigation"] button[class*="opacity-75"],
+        html.agy-dark-wallpaper [role="navigation"] button[class*="opacity-75"] {
           color: #94a3b8 !important;
           opacity: 0.85 !important;
         }
@@ -1346,25 +1401,30 @@
           opacity: 1 !important;
         }
 
-        /* 深色模式适配 */
+        /* 深色模式及深色壁纸适配 */
         .theme-dark [role="navigation"] > div a:hover,
         .theme-dark [role="navigation"] > div button:hover,
         .dark [role="navigation"] > div a:hover,
-        .dark [role="navigation"] > div button:hover {
+        .dark [role="navigation"] > div button:hover,
+        html.agy-dark-wallpaper [role="navigation"] > div a:hover,
+        html.agy-dark-wallpaper [role="navigation"] > div button:hover {
           background-color: rgba(255, 255, 255, 0.06) !important;
         }
 
         .theme-dark [role="navigation"] [class*="group/section-header"] h2 button:hover,
         .dark [role="navigation"] [class*="group/section-header"] h2 button:hover,
+        html.agy-dark-wallpaper [role="navigation"] [class*="group/section-header"] h2 button:hover,
         .theme-dark [role="navigation"] [data-testid="section-header"] h2 button:hover,
-        .dark [role="navigation"] [data-testid="section-header"] h2 button:hover {
+        .dark [role="navigation"] [data-testid="section-header"] h2 button:hover,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="section-header"] h2 button:hover {
           background: transparent !important;
           background-color: transparent !important;
           box-shadow: none !important;
         }
 
         .theme-dark [role="navigation"] a[data-testid="new-conversation-button"],
-        .dark [role="navigation"] a[data-testid="new-conversation-button"] {
+        .dark [role="navigation"] a[data-testid="new-conversation-button"],
+        html.agy-dark-wallpaper [role="navigation"] a[data-testid="new-conversation-button"] {
           background: transparent !important;
           background-color: transparent !important;
           border: none !important;
@@ -1372,65 +1432,87 @@
           color: #e2e8f0 !important;
         }
         .theme-dark [role="navigation"] a[data-testid="new-conversation-button"]:hover,
-        .dark [role="navigation"] a[data-testid="new-conversation-button"]:hover {
+        .dark [role="navigation"] a[data-testid="new-conversation-button"]:hover,
+        html.agy-dark-wallpaper [role="navigation"] a[data-testid="new-conversation-button"]:hover {
           background: rgba(255, 255, 255, 0.07) !important;
           color: #ffffff !important;
         }
 
         .theme-dark [role="navigation"] a[data-testid="history-button"],
         .dark [role="navigation"] a[data-testid="history-button"],
+        html.agy-dark-wallpaper [role="navigation"] a[data-testid="history-button"],
         .theme-dark [role="navigation"] [data-testid="automations-button"],
         .dark [role="navigation"] [data-testid="automations-button"],
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="automations-button"],
         .theme-dark [role="navigation"] a[href*="/customizations"],
         .dark [role="navigation"] a[href*="/customizations"],
+        html.agy-dark-wallpaper [role="navigation"] a[href*="/customizations"],
         .theme-dark [role="navigation"] [data-testid="settings-button"],
         .dark [role="navigation"] [data-testid="settings-button"],
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="settings-button"],
         .theme-dark [role="navigation"] a.text-secondary-foreground,
         .dark [role="navigation"] a.text-secondary-foreground,
+        html.agy-dark-wallpaper [role="navigation"] a.text-secondary-foreground,
         .theme-dark [role="navigation"] button.text-secondary-foreground,
-        .dark [role="navigation"] button.text-secondary-foreground {
+        .dark [role="navigation"] button.text-secondary-foreground,
+        html.agy-dark-wallpaper [role="navigation"] button.text-secondary-foreground {
           color: #cbd5e1 !important;
         }
 
         .theme-dark [role="navigation"] a[data-testid="history-button"] span,
         .dark [role="navigation"] a[data-testid="history-button"] span,
+        html.agy-dark-wallpaper [role="navigation"] a[data-testid="history-button"] span,
         .theme-dark [role="navigation"] [data-testid="automations-button"] span,
         .dark [role="navigation"] [data-testid="automations-button"] span,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="automations-button"] span,
         .theme-dark [role="navigation"] a[href*="/customizations"] span,
         .dark [role="navigation"] a[href*="/customizations"] span,
+        html.agy-dark-wallpaper [role="navigation"] a[href*="/customizations"] span,
         .theme-dark [role="navigation"] [data-testid="settings-button"] span,
-        .dark [role="navigation"] [data-testid="settings-button"] span {
+        .dark [role="navigation"] [data-testid="settings-button"] span,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="settings-button"] span {
           color: #cbd5e1 !important;
         }
 
         .theme-dark [role="navigation"] a[data-testid="history-button"] svg,
         .dark [role="navigation"] a[data-testid="history-button"] svg,
+        html.agy-dark-wallpaper [role="navigation"] a[data-testid="history-button"] svg,
         .theme-dark [role="navigation"] [data-testid="automations-button"] svg,
         .dark [role="navigation"] [data-testid="automations-button"] svg,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="automations-button"] svg,
         .theme-dark [role="navigation"] a[href*="/customizations"] svg,
         .dark [role="navigation"] a[href*="/customizations"] svg,
+        html.agy-dark-wallpaper [role="navigation"] a[href*="/customizations"] svg,
         .theme-dark [role="navigation"] [data-testid="settings-button"] svg,
         .dark [role="navigation"] [data-testid="settings-button"] svg,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="settings-button"] svg,
         .theme-dark [role="navigation"] a[data-testid="new-conversation-button"] svg,
-        .dark [role="navigation"] a[data-testid="new-conversation-button"] svg {
+        .dark [role="navigation"] a[data-testid="new-conversation-button"] svg,
+        html.agy-dark-wallpaper [role="navigation"] a[data-testid="new-conversation-button"] svg {
           color: #94a3b8 !important;
         }
 
         .theme-dark [role="navigation"] a[data-testid="history-button"]:hover,
         .dark [role="navigation"] a[data-testid="history-button"]:hover,
+        html.agy-dark-wallpaper [role="navigation"] a[data-testid="history-button"]:hover,
         .theme-dark [role="navigation"] [data-testid="automations-button"]:hover,
         .dark [role="navigation"] [data-testid="automations-button"]:hover,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="automations-button"]:hover,
         .theme-dark [role="navigation"] [data-testid="settings-button"]:hover,
-        .dark [role="navigation"] [data-testid="settings-button"]:hover {
+        .dark [role="navigation"] [data-testid="settings-button"]:hover,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="settings-button"]:hover {
           color: #ffffff !important;
         }
 
         .theme-dark [role="navigation"] a[data-testid="history-button"]:hover svg,
         .dark [role="navigation"] a[data-testid="history-button"]:hover svg,
+        html.agy-dark-wallpaper [role="navigation"] a[data-testid="history-button"]:hover svg,
         .theme-dark [role="navigation"] [data-testid="automations-button"]:hover svg,
         .dark [role="navigation"] [data-testid="automations-button"]:hover svg,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="automations-button"]:hover svg,
         .theme-dark [role="navigation"] [data-testid="settings-button"]:hover svg,
-        .dark [role="navigation"] [data-testid="settings-button"]:hover svg {
+        .dark [role="navigation"] [data-testid="settings-button"]:hover svg,
+        html.agy-dark-wallpaper [role="navigation"] [data-testid="settings-button"]:hover svg {
           color: #ffffff !important;
         }
         /* ========================================================
