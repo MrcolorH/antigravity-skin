@@ -153,6 +153,29 @@ button:focus-visible, select:focus-visible, input:focus-visible {
   background: rgba(128, 128, 128, 0.55);
 }
 
+body:not(.standalone) .skin-panel {
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
+}
+html[data-pulse-theme="light"] body:not(.standalone) .skin-panel {
+  background: rgba(248, 250, 255, 0.36);
+  color: #0f172a;
+  text-shadow: none;
+}
+html:not([data-pulse-theme="light"]) body:not(.standalone) .skin-panel {
+  background: rgba(12, 16, 24, 0.40);
+  color: #f1f5f9;
+  text-shadow: none;
+}
+html[data-pulse-theme="light"] body:not(.standalone) .panel-header,
+html[data-pulse-theme="light"] body:not(.standalone) .panel-footer {
+  border-color: rgba(15, 23, 42, 0.08);
+}
+html:not([data-pulse-theme="light"]) body:not(.standalone) .panel-header,
+html:not([data-pulse-theme="light"]) body:not(.standalone) .panel-footer {
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
 .panel-card {
   min-width: 318px;
   background: linear-gradient(155deg, var(--pulse-card), var(--pulse-card-end));
@@ -160,20 +183,96 @@ button:focus-visible, select:focus-visible, input:focus-visible {
   border-radius: 10px;
   padding: 11px 12px;
 }
-body:not(.standalone) .panel-card {
-  background: rgba(15, 20, 32, 0.26);
-  border-color: rgba(255, 255, 255, 0.16);
+/* 浅色嵌入式面板卡片：稳定乳白磨砂实体感，全壁纸下维持 ≥4.5:1 对比度 */
+html[data-pulse-theme="light"] body:not(.standalone) .panel-card {
+  background: rgba(255, 255, 255, 0.80);
+  border-color: rgba(255, 255, 255, 0.90);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
 }
-html:not([data-pulse-theme="light"]) body:not(.standalone) .skin-panel {
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.42);
+html[data-pulse-theme="light"] body:not(.standalone) .card-header {
+  border-bottom-color: rgba(15, 23, 42, 0.08);
+}
+html[data-pulse-theme="light"] body:not(.standalone) .sub-block,
+html[data-pulse-theme="light"] body:not(.standalone) .inspector-box,
+html[data-pulse-theme="light"] body:not(.standalone) .repair-progress {
+  background: rgba(241, 245, 249, 0.78);
+  border-color: rgba(15, 23, 42, 0.09);
+}
+html[data-pulse-theme="light"] body:not(.standalone) .btn:not(.btn-primary-soft):not(.btn-accent):not(.btn-warning),
+html[data-pulse-theme="light"] body:not(.standalone) .field-row select,
+html[data-pulse-theme="light"] body:not(.standalone) .version-pill,
+html[data-pulse-theme="light"] body:not(.standalone) .platform-badge,
+html[data-pulse-theme="light"] body:not(.standalone) .icon-btn-sm,
+html[data-pulse-theme="light"] body:not(.standalone) .path-box {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(15, 23, 42, 0.13);
+  color: #0f172a;
+}
+html[data-pulse-theme="light"] body:not(.standalone) .btn:not(.btn-primary-soft):not(.btn-accent):not(.btn-warning):hover {
+  background: rgba(255, 255, 255, 0.98);
+}
+html[data-pulse-theme="light"] body:not(.standalone) .btn-primary-soft,
+html[data-pulse-theme="light"] body:not(.standalone) .type-badge {
+  background: rgba(37, 99, 235, 0.10);
+  border-color: rgba(37, 99, 235, 0.28);
+  color: #1d4ed8;
+}
+html[data-pulse-theme="light"] body:not(.standalone) .btn-primary-soft:hover {
+  background: rgba(37, 99, 235, 0.18);
+}
+html[data-pulse-theme="light"] body:not(.standalone) .status-pill.ok {
+  background: rgba(22, 163, 74, 0.12);
+  border: 1px solid rgba(22, 163, 74, 0.28);
+  color: #15803d;
+}
+html[data-pulse-theme="light"] body:not(.standalone) .status-pill.warn {
+  background: rgba(217, 119, 6, 0.12);
+  border: 1px solid rgba(217, 119, 6, 0.28);
+  color: #b45309;
+}
+html[data-pulse-theme="light"] body:not(.standalone) .update-status-line.ok,
+html[data-pulse-theme="light"] body:not(.standalone) .signature-detail-line.ok {
+  color: #15803d;
+}
+html[data-pulse-theme="light"] body:not(.standalone) .update-status-line.warn,
+html[data-pulse-theme="light"] body:not(.standalone) .signature-detail-line.warn,
+html[data-pulse-theme="light"] body:not(.standalone) .mode-warn-text {
+  color: #b45309;
+}
+html[data-pulse-theme="light"] body:not(.standalone) .confirm-inline-box {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(217, 119, 6, 0.35);
+}
+html[data-pulse-theme="light"] body:not(.standalone) .confirm-inline-text,
+html[data-pulse-theme="light"] body:not(.standalone) .toggle-row strong,
+html[data-pulse-theme="light"] body:not(.standalone) .card-title {
+  color: #0f172a;
+}
+html[data-pulse-theme="light"] body:not(.standalone) .toggle-row small,
+html[data-pulse-theme="light"] body:not(.standalone) .card-hint,
+html[data-pulse-theme="light"] body:not(.standalone) .active-asset-label,
+html[data-pulse-theme="light"] body:not(.standalone) .row-tip,
+html[data-pulse-theme="light"] body:not(.standalone) .panel-footer,
+html[data-pulse-theme="light"] body:not(.standalone) .update-meta,
+html[data-pulse-theme="light"] body:not(.standalone) .signature-meta,
+html[data-pulse-theme="light"] body:not(.standalone) .field-row label,
+html[data-pulse-theme="light"] body:not(.standalone) .save-hint {
+  color: #475569;
+}
+
+/* 深色嵌入式面板卡片：稳定深石板玻璃实体感 */
+html:not([data-pulse-theme="light"]) body:not(.standalone) .panel-card {
+  background: rgba(18, 22, 34, 0.74);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.24);
 }
 html:not([data-pulse-theme="light"]) body:not(.standalone) .btn-primary-soft {
-  background: rgba(14, 116, 144, 0.42);
-  border-color: rgba(125, 211, 252, 0.6);
+  background: rgba(14, 116, 144, 0.44);
+  border-color: rgba(125, 211, 252, 0.55);
   color: #e0f2fe;
 }
 html:not([data-pulse-theme="light"]) body:not(.standalone) .btn-primary-soft:hover {
-  background: rgba(14, 116, 144, 0.58);
+  background: rgba(14, 116, 144, 0.60);
   color: #ffffff;
 }
 html:not([data-pulse-theme="light"]) body:not(.standalone) .type-badge {
@@ -181,39 +280,48 @@ html:not([data-pulse-theme="light"]) body:not(.standalone) .type-badge {
   border: 1px solid rgba(125, 211, 252, 0.45);
   color: #e0f2fe;
 }
+html:not([data-pulse-theme="light"]) body:not(.standalone) .status-pill.ok,
+html:not([data-pulse-theme="light"]) body:not(.standalone) .update-status-line.ok,
+html:not([data-pulse-theme="light"]) body:not(.standalone) .signature-detail-line.ok {
+  color: #86efac;
+}
 html:not([data-pulse-theme="light"]) body:not(.standalone) .status-pill.ok {
-  background: rgba(22, 163, 74, 0.32);
-  border: 1px solid rgba(134, 239, 172, 0.45);
-  color: #bbf7d0;
+  background: rgba(22, 163, 74, 0.28);
+  border: 1px solid rgba(134, 239, 172, 0.42);
+}
+html:not([data-pulse-theme="light"]) body:not(.standalone) .status-pill.warn,
+html:not([data-pulse-theme="light"]) body:not(.standalone) .update-status-line.warn,
+html:not([data-pulse-theme="light"]) body:not(.standalone) .signature-detail-line.warn,
+html:not([data-pulse-theme="light"]) body:not(.standalone) .mode-warn-text {
+  color: #fbbf24;
 }
 html:not([data-pulse-theme="light"]) body:not(.standalone) .status-pill.warn {
-  background: rgba(217, 119, 6, 0.34);
-  border: 1px solid rgba(253, 224, 71, 0.45);
-  color: #fef08a;
+  background: rgba(217, 119, 6, 0.30);
+  border: 1px solid rgba(251, 191, 36, 0.45);
 }
 html:not([data-pulse-theme="light"]) body:not(.standalone) .sub-block,
 html:not([data-pulse-theme="light"]) body:not(.standalone) .inspector-box {
-  background: rgba(15, 20, 32, 0.24);
-  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
 }
 html:not([data-pulse-theme="light"]) body:not(.standalone) .btn:not(.btn-primary-soft):not(.btn-accent):not(.btn-warning),
 html:not([data-pulse-theme="light"]) body:not(.standalone) .field-row select,
 html:not([data-pulse-theme="light"]) body:not(.standalone) .version-pill,
 html:not([data-pulse-theme="light"]) body:not(.standalone) .platform-badge,
 html:not([data-pulse-theme="light"]) body:not(.standalone) .icon-btn-sm {
-  background: rgba(15, 20, 32, 0.45);
-  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.10);
+  border-color: rgba(255, 255, 255, 0.16);
   color: #f1f5f9;
 }
 html:not([data-pulse-theme="light"]) body:not(.standalone) .btn:not(.btn-primary-soft):not(.btn-accent):not(.btn-warning):hover {
-  background: rgba(30, 41, 59, 0.62);
+  background: rgba(255, 255, 255, 0.18);
 }
 html:not([data-pulse-theme="light"]) body:not(.standalone) .toggle-row small,
 html:not([data-pulse-theme="light"]) body:not(.standalone) .card-hint,
 html:not([data-pulse-theme="light"]) body:not(.standalone) .active-asset-label,
 html:not([data-pulse-theme="light"]) body:not(.standalone) .row-tip,
 html:not([data-pulse-theme="light"]) body:not(.standalone) .panel-footer {
-  color: rgba(226, 232, 240, 0.82);
+  color: rgba(226, 232, 240, 0.80);
 }
 .card-header {
   display: flex;
@@ -670,9 +778,12 @@ html:not([data-pulse-theme="light"]) body:not(.standalone) .panel-footer {
   color: var(--pulse-foreground);
 }
 body:not(.standalone) .lib-modal {
-  background: rgba(16, 18, 24, 0.72);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: rgba(16, 18, 24, 0.78);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+html[data-pulse-theme="light"] body:not(.standalone) .lib-modal {
+  background: rgba(248, 250, 255, 0.90);
 }
 .lib-modal-header {
   flex: none;

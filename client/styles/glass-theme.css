@@ -225,10 +225,15 @@
           -webkit-backdrop-filter: none !important;
         }
 
-        /* 2.3 Sidecar 插件面板插槽（如 Antigravity Skin 右侧配置面板）透底穿透：
+        /* 2.3 Sidecar 插件面板插槽（如 Antigravity Skin 右侧配置面板）透底穿透 + 柔和磨砂隔离：
            宿主在 [data-testid="sidecar-iframe-slot"] 上内联写了 background-color: var(--background)，
-           必须覆盖为透明，插件面板自身的透明样式才能透出底层壁纸。 */
-        [data-testid="sidecar-iframe-slot"],
+           覆盖为透明底并施加适度高频柔化模糊，确保侧边面板在不同壁纸下依然清晰可读。 */
+        [data-testid="sidecar-iframe-slot"] {
+          background-color: transparent !important;
+          background: transparent !important;
+          backdrop-filter: blur(22px) saturate(135%) !important;
+          -webkit-backdrop-filter: blur(22px) saturate(135%) !important;
+        }
         [data-testid="sidecar-iframe-slot"] > div,
         [data-testid="sidecar-iframe-slot"] iframe {
           background-color: transparent !important;
@@ -526,18 +531,24 @@
           border-color: rgba(255, 255, 255, 0.12) !important;
         }
 
-        /* 4. 左侧侧边栏：整体通透雾面底板 + 柔和通透质感 */
+        /* 4. 左侧侧边栏：Vibrancy 均匀磨砂底板（兼顾壁纸氛围透出与全壁纸文字可读性） */
         div[role="navigation"],
-        [role="navigation"] {
-          background-color: rgba(255, 255, 255, 0.14) !important;
-          backdrop-filter: blur(28px) saturate(130%) !important;
-          -webkit-backdrop-filter: blur(28px) saturate(130%) !important;
-          border-right: 1px solid rgba(255, 255, 255, 0.12) !important;
+        [role="navigation"],
+        html.agy-native-light div[role="navigation"],
+        html.agy-native-light [role="navigation"] {
+          background-color: rgba(248, 250, 255, 0.48) !important;
+          backdrop-filter: blur(24px) saturate(140%) !important;
+          -webkit-backdrop-filter: blur(24px) saturate(140%) !important;
+          border-right: 1px solid rgba(15, 23, 42, 0.08) !important;
         }
         .theme-dark [role="navigation"],
-        .dark [role="navigation"] {
-          background-color: rgba(12, 15, 22, 0.38) !important;
-          border-right: 1px solid rgba(255, 255, 255, 0.06) !important;
+        .dark [role="navigation"],
+        html.agy-native-dark div[role="navigation"],
+        html.agy-native-dark [role="navigation"] {
+          background-color: rgba(14, 18, 28, 0.52) !important;
+          backdrop-filter: blur(24px) saturate(135%) !important;
+          -webkit-backdrop-filter: blur(24px) saturate(135%) !important;
+          border-right: 1px solid rgba(255, 255, 255, 0.08) !important;
         }
 
         /* 消除侧边栏滚动渐变遮罩导致的合成层突变（彻底杜绝滚动触底时背景突现灰框） */
@@ -562,6 +573,13 @@
           background-color: transparent !important;
           background: transparent !important;
           box-shadow: none !important;
+        }
+        /* 防止透明分类大标题在吸顶时与下方滚动项目文字重叠 */
+        [role="navigation"] div.bg-sidebar:has([class*="group/section-header"]),
+        [role="navigation"] div.bg-sidebar:has([data-testid="section-header"]),
+        [role="navigation"] [data-testid="section-header"],
+        [role="navigation"] div[class*="group/section-header"] {
+          position: static !important;
         }
 
         /* ========================================================
@@ -1509,30 +1527,48 @@
           contain-intrinsic-size: none !important;
         }
 
-        /* 用户提问气泡卡片主体（微冷浅蓝渐变 + 微光亚克力材质 + 20px 大圆角，0 离屏模糊开销） */
-        .user-bubble-card,
+        /* 外层 max-w-[80%] 容器必须保持纯净透明（图片/文件附件与气泡外操作栏自然独立，与原生反重力一致） */
         [data-testid="user-input-step"] div[class*="max-w-"][class*="80%"],
         [class*="user-input-step"] div[class*="max-w-"][class*="80%"],
+        .dark [data-testid="user-input-step"] div[class*="max-w-"][class*="80%"],
+        .theme-dark [data-testid="user-input-step"] div[class*="max-w-"][class*="80%"],
+        .dark [class*="user-input-step"] div[class*="max-w-"][class*="80%"],
+        .theme-dark [class*="user-input-step"] div[class*="max-w-"][class*="80%"] {
+          background: transparent !important;
+          background-color: transparent !important;
+          backdrop-filter: none !important;
+          -webkit-backdrop-filter: none !important;
+          border: none !important;
+          border-radius: 0 !important;
+          box-shadow: none !important;
+          padding: 0 !important;
+          margin: 0 !important;
+        }
+
+        /* 用户提问文本气泡主体：仅包裹文字（图片与文件芯片独立在气泡外上方，严格对齐原版结构） */
+        [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
+        [data-testid="user-input-step"] .agy-user-bubble-frame,
+        [class*="user-input-step"] .agy-user-bubble-frame,
+        .user-bubble-card:not([class*="max-w-"][class*="80%"]),
         [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
-        [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"],
-        [class*="user-input-step"] div.relative.p-px.rounded-xl.bg-card-border:not([class*="user-input-step"] div[class*="max-w-"][class*="80%"] div) {
-          display: flex !important;
+        [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"] {
+          display: inline-flex !important;
           flex-direction: column !important;
           position: relative !important;
-          margin-top: 0 !important;
-          margin-bottom: 8px !important;
-          padding: 12px 14px 10px 16px !important;
+          width: fit-content !important;
+          max-width: 100% !important;
+          margin: 0 !important;
+          padding: 8px 12px !important;
           box-sizing: border-box !important;
-          min-width: 52px !important;
-          min-height: 40px !important;
+          min-width: 44px !important;
 
-          /* 恢复极佳晶莹毛玻璃：适度半透底色透出背景壁纸，搭配 16px 精致磨砂模糊 */
-          background: linear-gradient(135deg, rgba(255, 255, 255, 0.65) 0%, rgba(240, 246, 255, 0.48) 100%) !important;
+          /* 晶莹毛玻璃：仅包裹文本内容 */
+          background: linear-gradient(135deg, rgba(255, 255, 255, 0.68) 0%, rgba(240, 246, 255, 0.54) 100%) !important;
           backdrop-filter: blur(16px) saturate(160%) !important;
           -webkit-backdrop-filter: blur(16px) saturate(160%) !important;
-          border: 1px solid rgba(199, 210, 254, 0.65) !important;
-          border-radius: 20px !important;
-          box-shadow: 0 6px 24px rgba(99, 102, 241, 0.08), 0 1px 4px rgba(0, 0, 0, 0.03) !important;
+          border: 1px solid rgba(255, 255, 255, 0.72) !important;
+          border-radius: 14px !important;
+          box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05) !important;
 
           transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
           overflow: visible !important;
@@ -1540,44 +1576,41 @@
 
         /* 深色模式适配 (Dark Mode) */
         @media (prefers-color-scheme: dark) {
-          .user-bubble-card,
-          [data-testid="user-input-step"] div[class*="max-w-"][class*="80%"],
-          [class*="user-input-step"] div[class*="max-w-"][class*="80%"],
+          [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
+          [data-testid="user-input-step"] .agy-user-bubble-frame,
+          [class*="user-input-step"] .agy-user-bubble-frame,
+          .user-bubble-card:not([class*="max-w-"][class*="80%"]),
           [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
-          [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"],
-          [class*="user-input-step"] div.relative.p-px.rounded-xl.bg-card-border:not([class*="user-input-step"] div[class*="max-w-"][class*="80%"] div) {
-            background: linear-gradient(135deg, rgba(32, 38, 58, 0.68) 0%, rgba(22, 28, 44, 0.55) 100%) !important;
+          [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"] {
+            background: linear-gradient(135deg, rgba(28, 34, 52, 0.68) 0%, rgba(18, 24, 38, 0.56) 100%) !important;
             backdrop-filter: blur(16px) saturate(160%) !important;
             -webkit-backdrop-filter: blur(16px) saturate(160%) !important;
-            border: 1px solid rgba(165, 180, 252, 0.25) !important;
-            box-shadow: 0 6px 24px rgba(0, 0, 0, 0.40), 0 1px 4px rgba(0, 0, 0, 0.2) !important;
+            border: 1px solid rgba(255, 255, 255, 0.14) !important;
+            box-shadow: 0 4px 18px rgba(0, 0, 0, 0.30) !important;
           }
         }
-        .dark .user-bubble-card,
-        .theme-dark .user-bubble-card,
-        .dark [data-testid="user-input-step"] div[class*="max-w-"][class*="80%"],
-        .theme-dark [data-testid="user-input-step"] div[class*="max-w-"][class*="80%"],
-        .dark [class*="user-input-step"] div[class*="max-w-"][class*="80%"],
-        .theme-dark [class*="user-input-step"] div[class*="max-w-"][class*="80%"],
+        .dark [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
+        .theme-dark [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
+        .dark [data-testid="user-input-step"] .agy-user-bubble-frame,
+        .theme-dark [data-testid="user-input-step"] .agy-user-bubble-frame,
+        .dark [class*="user-input-step"] .agy-user-bubble-frame,
+        .theme-dark [class*="user-input-step"] .agy-user-bubble-frame,
+        .dark .user-bubble-card:not([class*="max-w-"][class*="80%"]),
+        .theme-dark .user-bubble-card:not([class*="max-w-"][class*="80%"]),
         .dark [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
         .theme-dark [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
         .dark [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"],
-        .theme-dark [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"],
-        .dark [class*="user-input-step"] div.relative.p-px.rounded-xl.bg-card-border:not([class*="user-input-step"] div[class*="max-w-"][class*="80%"] div),
-        .theme-dark [class*="user-input-step"] div.relative.p-px.rounded-xl.bg-card-border:not([class*="user-input-step"] div[class*="max-w-"][class*="80%"] div) {
-          background: linear-gradient(135deg, rgba(32, 38, 58, 0.68) 0%, rgba(22, 28, 44, 0.55) 100%) !important;
+        .theme-dark [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"] {
+          background: linear-gradient(135deg, rgba(28, 34, 52, 0.68) 0%, rgba(18, 24, 38, 0.56) 100%) !important;
           backdrop-filter: blur(16px) saturate(160%) !important;
           -webkit-backdrop-filter: blur(16px) saturate(160%) !important;
-          border: 1px solid rgba(165, 180, 252, 0.25) !important;
-          box-shadow: 0 6px 24px rgba(0, 0, 0, 0.40), 0 1px 4px rgba(0, 0, 0, 0.2) !important;
+          border: 1px solid rgba(255, 255, 255, 0.14) !important;
+          box-shadow: 0 4px 18px rgba(0, 0, 0, 0.30) !important;
         }
 
-        /* 用户气泡内层重置为通透无边框且取消多余背景，实现纯净一体化气泡 */
-        [data-testid="user-input-step"] div.relative.p-px.rounded-xl.bg-card-border,
-        [class*="user-input-step"] div.relative.p-px.rounded-xl.bg-card-border,
+        /* 文本气泡内层重置为通透无边框且取消多余背景（不再抹除 .agy-user-bubble-frame 本身） */
         [data-testid="user-input-step"] [data-testid="user-message-bubble"],
         [class*="user-input-step"] [data-testid="user-message-bubble"],
-        [data-testid="user-input-step"] .agy-user-bubble-frame,
         [data-testid="user-input-step"] .agy-user-bubble,
         [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"] > .bg-card,
         [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"] > .bg-card,
@@ -1594,22 +1627,25 @@
           -webkit-backdrop-filter: none !important;
           padding: 0 !important;
           margin: 0 !important;
-          width: 100% !important;
+          width: auto !important;
+          max-width: 100% !important;
           overflow: visible !important;
           position: static !important;
         }
 
-        /* 顶部媒体/附件栏：靠左排版，右侧预留折叠按钮空间 */
+        /* 顶部媒体/附件栏：与原版一致，独立于气泡上方且靠右对齐，图片与文件芯片均清晰浮现 */
         [data-testid="user-message-media-scroll"] {
           display: flex !important;
-          width: 100% !important;
+          justify-content: flex-end !important;
+          width: auto !important;
+          max-width: 100% !important;
           box-sizing: border-box !important;
-          margin-bottom: 8px !important;
-          padding-right: 38px !important;
-          align-self: flex-start !important;
+          margin-bottom: 4px !important;
+          padding-right: 0 !important;
+          align-self: flex-end !important;
         }
 
-        /* 当无文字只有媒体时：消除底部多余边距，且无折叠按钮时右侧不预留避让空间 */
+        /* 当无文字只有媒体时：消除底部多余边距 */
         [data-has-text="false"] [data-testid="user-message-media-scroll"],
         [class*="user-input-step"][data-has-text="false"] [data-testid="user-message-media-scroll"],
         .user-bubble-card[data-has-text="false"] [data-testid="user-message-media-scroll"] {
@@ -1658,7 +1694,7 @@
           box-shadow: 0 4px 14px rgba(99, 102, 241, 0.20) !important;
         }
 
-        /* 气泡内容容器 (Flex 纵向布局) 与保护空间：纯文本内容绝对避开右上角控制胶囊 */
+        /* 气泡内容容器：仅当存在折叠按钮时预留右侧避让空间，短消息零多余留白 */
         .user-bubble-content,
         [data-testid="user-message-content"],
         [data-testid="user-input-step"] [data-testid="user-message-bubble"],
@@ -1667,9 +1703,10 @@
         [class*="user-input-step"] .flex-1 {
           display: flex !important;
           flex-direction: column !important;
-          width: 100% !important;
+          width: auto !important;
+          max-width: 100% !important;
           box-sizing: border-box !important;
-          padding-right: 36px !important; /* 默认留出 36px 右上角折叠按钮保护间隙 */
+          padding-right: 0 !important;
         }
 
         /* 当有折叠/展开按钮时，右侧预留避让区 */
@@ -1678,21 +1715,22 @@
         [data-user-collapsible="true"] [data-testid="user-message-bubble"],
         [data-user-collapsible="true"] [data-testid="user-input-step"] .flex-1,
         [data-user-collapsible="true"] [class*="user-input-step"] .flex-1,
+        div:has(> .agy-user-collapse-btn) [data-testid="user-message-content"],
+        div:has(> .user-bubble-toggle-btn) [data-testid="user-message-content"],
         div:has(> .agy-user-collapse-btn) .flex-1,
         div:has(> .user-bubble-toggle-btn) .flex-1 {
-          padding-right: 42px !important;
+          padding-right: 32px !important;
         }
 
-        /* 用户提问文字排版：文字在先 (order: 1 优先级最高) */
+        /* 用户提问文字排版 */
         .user-bubble-text,
         [data-testid="user-input-step"] [data-quotable="true"],
         [class*="user-input-step"] [data-quotable="true"],
         [data-testid="user-input-step"] [class*="whitespace-pre-wrap"],
         [class*="user-input-step"] [class*="whitespace-pre-wrap"] {
-          order: 1 !important;
-          font-size: 14.5px !important;
-          line-height: 1.65 !important;
-          font-weight: 500 !important;
+          font-size: 14px !important;
+          line-height: 1.55 !important;
+          font-weight: 480 !important;
           color: #0f172a !important;
           word-break: break-word !important;
           transition: max-height 0.2s ease !important;
@@ -1782,11 +1820,7 @@
           overflow: hidden !important;
         }
 
-        /* 附件容器彻底隐藏（仅当存在提问文本且处于收起态时隐藏附件，若无文本则绝对不隐藏） */
-        [data-has-text="true"][data-user-collapsed="true"] [data-testid="user-message-media-scroll"],
-        [class*="user-input-step"][data-has-text="true"][data-user-collapsed="true"] [data-testid="user-message-media-scroll"],
-        .user-bubble-card[data-has-text="true"][data-user-collapsed="true"] [data-testid="user-message-media-scroll"],
-        .user-bubble-card[data-has-text="true"][data-user-collapsed="true"] .user-bubble-attachments,
+        /* 附件容器：独立在文本气泡上方时不隐藏，仅保留旧版内嵌附件的折叠隐藏兜底 */
         [data-has-text="true"][data-user-collapsed="true"] .user-bubble-attachments,
         [data-has-text="true"][data-user-collapsed="true"] .flex-1 > div[data-no-scroll-jump="true"],
         [data-has-text="true"][data-user-collapsed="true"] .flex-1 > div[class*="flex-wrap"]:has(button),
@@ -1906,16 +1940,16 @@
         }
 
         /* ==========================================================================
-           右上角智能折叠/展开胶囊按钮 (26px * 26px 半透明微光圆形按钮)
+           右上角智能折叠/展开胶囊按钮 (22px * 22px 轻巧圆形按钮，仅长文本时贴在文本气泡内右上角)
            ========================================================================== */
         .user-bubble-toggle-btn,
         .agy-user-collapse-btn {
           position: absolute !important;
-          top: 10px !important;
-          right: 12px !important;
-          width: 26px !important;
-          height: 26px !important;
-          border-radius: 13px !important;
+          top: 6px !important;
+          right: 6px !important;
+          width: 22px !important;
+          height: 22px !important;
+          border-radius: 11px !important;
           box-sizing: border-box !important;
 
           display: flex !important;
@@ -5353,48 +5387,52 @@ html.agy-native-dark div[class*="rounded-2xl"]:not([role="dialog"]):not([role="d
 }
 
 /* ==========================================================================
-   15.2 用户提问气泡
+   15.2 用户提问气泡（仅包裹文本气泡框，保持文件与图片在气泡外上方）
    ========================================================================== */
 /* 浅色主题 */
-.user-bubble-card,
-[data-testid="user-input-step"] div[class*="max-w-"][class*="80%"],
-[class*="user-input-step"] div[class*="max-w-"][class*="80%"],
+[data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
+[data-testid="user-input-step"] .agy-user-bubble-frame,
+[class*="user-input-step"] .agy-user-bubble-frame,
+.user-bubble-card:not([class*="max-w-"][class*="80%"]),
 [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
 [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"],
-[class*="user-input-step"] div.relative.p-px.rounded-xl.bg-card-border:not([class*="user-input-step"] div[class*="max-w-"][class*="80%"] div),
-html.agy-native-light .user-bubble-card,
-html.agy-native-light [data-testid="user-input-step"] div[class*="max-w-"][class*="80%"],
-html.agy-native-light [class*="user-input-step"] div[class*="max-w-"][class*="80%"],
+html.agy-native-light [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
+html.agy-native-light [data-testid="user-input-step"] .agy-user-bubble-frame,
+html.agy-native-light [class*="user-input-step"] .agy-user-bubble-frame,
+html.agy-native-light .user-bubble-card:not([class*="max-w-"][class*="80%"]),
 html.agy-native-light [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
-html.agy-native-light [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"],
-html.agy-native-light [class*="user-input-step"] div.relative.p-px.rounded-xl.bg-card-border:not([class*="user-input-step"] div[class*="max-w-"][class*="80%"] div) {
-  background: var(--agy-bubble-light-bg) !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  border: 1px solid rgba(255, 255, 255, 0.55) !important;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04) !important;
+html.agy-native-light [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"] {
+  background: rgba(255, 255, 255, 0.68) !important;
+  backdrop-filter: blur(14px) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(145%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.80) !important;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05) !important;
+  border-radius: 14px !important;
+  padding: 8px 12px !important;
 }
 
 /* 深色主题 */
-html.agy-native-dark .user-bubble-card,
-html.agy-native-dark [data-testid="user-input-step"] div[class*="max-w-"][class*="80%"],
-html.agy-native-dark [class*="user-input-step"] div[class*="max-w-"][class*="80%"],
+html.agy-native-dark [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
+html.agy-native-dark [data-testid="user-input-step"] .agy-user-bubble-frame,
+html.agy-native-dark [class*="user-input-step"] .agy-user-bubble-frame,
+html.agy-native-dark .user-bubble-card:not([class*="max-w-"][class*="80%"]),
 html.agy-native-dark [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
 html.agy-native-dark [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"],
-html.agy-native-dark [class*="user-input-step"] div.relative.p-px.rounded-xl.bg-card-border:not([class*="user-input-step"] div[class*="max-w-"][class*="80%"] div),
-.dark .user-bubble-card,
-.theme-dark .user-bubble-card,
-.dark [data-testid="user-input-step"] div[class*="max-w-"][class*="80%"],
-.theme-dark [data-testid="user-input-step"] div[class*="max-w-"][class*="80%"],
-.dark [class*="user-input-step"] div[class*="max-w-"][class*="80%"],
-.theme-dark [class*="user-input-step"] div[class*="max-w-"][class*="80%"],
-.dark [class*="user-input-step"] div.relative.p-px.rounded-xl.bg-card-border:not([class*="user-input-step"] div[class*="max-w-"][class*="80%"] div),
-.theme-dark [class*="user-input-step"] div.relative.p-px.rounded-xl.bg-card-border:not([class*="user-input-step"] div[class*="max-w-"][class*="80%"] div) {
-  background: var(--agy-bubble-dark-bg) !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  border: 1px solid rgba(165, 180, 252, 0.22) !important;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22) !important;
+.dark [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
+.theme-dark [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
+.dark [data-testid="user-input-step"] .agy-user-bubble-frame,
+.theme-dark [data-testid="user-input-step"] .agy-user-bubble-frame,
+.dark [class*="user-input-step"] .agy-user-bubble-frame,
+.theme-dark [class*="user-input-step"] .agy-user-bubble-frame,
+.dark .user-bubble-card:not([class*="max-w-"][class*="80%"]),
+.theme-dark .user-bubble-card:not([class*="max-w-"][class*="80%"]) {
+  background: rgba(18, 24, 38, 0.64) !important;
+  backdrop-filter: blur(14px) saturate(135%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(135%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.24) !important;
+  border-radius: 14px !important;
+  padding: 8px 12px !important;
 }
 
 /* ==========================================================================
@@ -5807,17 +5845,17 @@ html.agy-dark-wallpaper .text-red-500 {
 }
 
 /* ==========================================================================
-   19. 方案 C：模拟原版对话模式 (html.agy-chat-native)
+   19. 方案 B：纯透沉浸壁纸 + 原版统一卡片材质 (html.agy-chat-native)
    --------------------------------------------------------------------------
-   高度还原原版无框文档流排版，同时深度适配动态壁纸：
-   1) 彻底清除 AI 回复、工具折叠条、状态胶囊与原生隐藏卡片的零碎底色/边框，
-      杜绝原版黑白底色下藏着的模块在壁纸上露馅割裂；
-   2) 用户消息去掉厚重蓝紫毛玻璃大框，改为贴近原版的极轻无边框微透底衬；
-   3) 全对话流正文、表格与次级小字（如 5/5 steps、时间戳、图标）按壁纸/主题
-      统一高对比字色与双层抗干扰阴影；仅代码块与行内代码保留轻量语义底衬。
+   1) 彻底取消主对话区整屏阅读蒙版，100% 保持底层壁纸锐利清晰透出；
+   2) 统一用户消息气泡、文件变更条、任务步骤卡片、命令卡片、代码块与底部输入框
+      的通透玻璃材质与细边框，消灭 92% 死白块与“半截透明”的割裂感；
+   3) 修复用户消息顶部吸顶呼吸留白，只把单层卡片样式加在 .agy-user-bubble-frame 上，
+      使附件缩略图与底部时间戳/操作图标像原版一样自然分立在气泡外侧；
+   4) 全对话流正文、表格与次级小字按壁纸明暗自适应高对比字色与柔和护眼阴影。
    ========================================================================== */
 
-/* 19.1 AI 回复外层、工具折叠条、状态胶囊与隐形原生色块：统一全透明无框 */
+/* 19.1 AI 回复外层、状态条与内置卡片统一材质 */
 html.agy-chat-native [data-testid="agent-response"],
 html.agy-chat-native div[data-testid="agent-response"],
 html.agy-chat-native div[role="article"][aria-label="Agent response"],
@@ -5857,7 +5895,7 @@ html.agy-chat-native .theme-dark div.flex.flex-col:has(> [data-testid="turn-card
   margin-bottom: 10px !important;
 }
 
-/* 彻底剥离“已运行 X 分钟”、思考过程、工具组、执行状态小胶囊的盒子底色与边框，消除“一半有框一半没框” */
+/* 剥离"已运行 X 秒"、思考过程等轻状态条的胶囊外框，保留原版行内文本风格 */
 html.agy-chat-native [data-testid="tool-group-collapsible"],
 html.agy-chat-native [data-testid="worked-for-collapsible"],
 html.agy-chat-native [data-testid="thinking-collapsible-trigger"],
@@ -5883,54 +5921,183 @@ html.agy-chat-native .theme-dark div[class*="text-secondary-foreground"][class*=
   padding: 2px 0 !important;
 }
 
-/* 清除原版藏在黑白底色下、在壁纸上会意外露馅的内部色块容器（排除代码块 pre、行内 code 与按钮） */
+/* 清除原版隐藏色块，同时为文件变更卡片、任务步骤卡片、终端命令卡片赋予统一的轻毛玻璃质感 */
 html.agy-chat-native [data-testid="agent-response"] .bg-card:not(pre):not(code):not(button),
 html.agy-chat-native [data-testid="agent-response"] .bg-muted:not(pre):not(code):not(button),
 html.agy-chat-native [data-testid="agent-response"] .bg-secondary:not(pre):not(code):not(button),
-html.agy-chat-native [data-testid="turn-cards-container"] .bg-card:not(pre):not(code):not(button),
-html.agy-chat-native [data-testid="turn-cards-container"] .bg-muted:not(pre):not(code):not(button),
+html.agy-chat-native [data-testid="turn-cards-container"] .bg-card:not(pre):not(code):not(button):not([data-testid="changed-files-card-header"]),
+html.agy-chat-native [data-testid="turn-cards-container"] .bg-muted:not(pre):not(code):not(button):not([data-testid="changed-files-card-header"]),
 html.agy-chat-native [data-testid="turn-cards-container"] .bg-secondary:not(pre):not(code):not(button) {
   background: transparent !important;
   background-color: transparent !important;
   box-shadow: none !important;
 }
 
-/* 19.2 用户消息：告别厚重蓝紫毛玻璃大气泡，还原原版极轻无边框微透底衬 */
+/* 统一卡片语言：文件变更条、任务步骤卡片 & 命令执行块 */
+html.agy-chat-native [data-testid="changed-files-card-header"],
+html.agy-chat-native [data-testid="step-plan"],
+html.agy-chat-native [data-testid="run-command-step"] > div,
+html.agy-chat-native.agy-native-light [data-testid="changed-files-card-header"],
+html.agy-chat-native.agy-native-light [data-testid="step-plan"],
+html.agy-chat-native.agy-native-light [data-testid="run-command-step"] > div {
+  background-color: rgba(255, 255, 255, 0.66) !important;
+  backdrop-filter: blur(14px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(140%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.80) !important;
+  border-radius: 10px !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04) !important;
+}
+html.agy-chat-native.agy-native-light [data-testid="changed-files-card-header"]:hover {
+  background-color: rgba(255, 255, 255, 0.80) !important;
+}
+html.agy-chat-native.agy-native-light [data-testid="changed-files-card-review"] {
+  background-color: rgba(255, 255, 255, 0.84) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+  color: #0f172a !important;
+}
+html.agy-chat-native.agy-native-dark [data-testid="changed-files-card-header"],
+html.agy-chat-native.agy-native-dark [data-testid="step-plan"],
+html.agy-chat-native.agy-native-dark [data-testid="run-command-step"] > div,
+html.agy-chat-native .dark [data-testid="changed-files-card-header"],
+html.agy-chat-native .dark [data-testid="step-plan"],
+html.agy-chat-native .dark [data-testid="run-command-step"] > div,
+html.agy-chat-native .theme-dark [data-testid="changed-files-card-header"],
+html.agy-chat-native .theme-dark [data-testid="step-plan"],
+html.agy-chat-native .theme-dark [data-testid="run-command-step"] > div {
+  background-color: rgba(16, 21, 34, 0.62) !important;
+  backdrop-filter: blur(14px) saturate(135%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(135%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-radius: 10px !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22) !important;
+}
+html.agy-chat-native.agy-native-dark [data-testid="changed-files-card-header"]:hover,
+html.agy-chat-native .dark [data-testid="changed-files-card-header"]:hover,
+html.agy-chat-native .theme-dark [data-testid="changed-files-card-header"]:hover {
+  background-color: rgba(24, 31, 48, 0.74) !important;
+}
+html.agy-chat-native.agy-native-dark [data-testid="changed-files-card-review"],
+html.agy-chat-native .dark [data-testid="changed-files-card-review"],
+html.agy-chat-native .theme-dark [data-testid="changed-files-card-review"] {
+  background-color: rgba(255, 255, 255, 0.10) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #f1f5f9 !important;
+}
+
+/* 19.2 用户消息：还原原版紧凑单层卡片（仅作用于 .agy-user-bubble-frame，附件与操作栏自然外置），并恢复顶部呼吸留白 */
+html.agy-chat-native [data-testid="user-input-step"],
+html.agy-chat-native [class*="group/user-input-step"],
+html.agy-chat-native [class*="user-input-step"] {
+  padding-top: 16px !important;
+}
 html.agy-chat-native .user-bubble-card,
 html.agy-chat-native [data-testid="user-input-step"] div[class*="max-w-"][class*="80%"],
 html.agy-chat-native [class*="user-input-step"] div[class*="max-w-"][class*="80%"],
-html.agy-chat-native [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
-html.agy-chat-native [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"],
-html.agy-chat-native [class*="user-input-step"] div.relative.p-px.rounded-xl.bg-card-border:not([class*="user-input-step"] div[class*="max-w-"][class*="80%"] div),
 html.agy-chat-native.agy-native-light .user-bubble-card,
 html.agy-chat-native.agy-native-light [data-testid="user-input-step"] div[class*="max-w-"][class*="80%"],
-html.agy-chat-native.agy-native-light [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"] {
-  background: rgba(255, 255, 255, 0.36) !important;
-  backdrop-filter: blur(10px) saturate(120%) !important;
-  -webkit-backdrop-filter: blur(10px) saturate(120%) !important;
-  border: none !important;
-  border-radius: 14px !important;
-  box-shadow: none !important;
-  padding: 10px 14px !important;
-}
 html.agy-chat-native.agy-native-dark .user-bubble-card,
 html.agy-chat-native.agy-native-dark [data-testid="user-input-step"] div[class*="max-w-"][class*="80%"],
-html.agy-chat-native.agy-native-dark [class*="user-input-step"] div[class*="max-w-"][class*="80%"],
-html.agy-chat-native.agy-native-dark [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
-html.agy-chat-native.agy-native-dark [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"],
 html.agy-chat-native .dark .user-bubble-card,
 html.agy-chat-native .theme-dark .user-bubble-card,
 html.agy-chat-native .dark [data-testid="user-input-step"] div[class*="max-w-"][class*="80%"],
-html.agy-chat-native .theme-dark [data-testid="user-input-step"] div[class*="max-w-"][class*="80%"],
+html.agy-chat-native .theme-dark [data-testid="user-input-step"] div[class*="max-w-"][class*="80%"] {
+  background: transparent !important;
+  background-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+}
+html.agy-chat-native [data-testid="user-input-step"] [data-testid="user-message-bubble"],
+html.agy-chat-native [data-testid="user-input-step"] .agy-user-bubble {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+html.agy-chat-native [data-testid="user-input-step"] [data-testid="user-message-media-scroll"] {
+  padding-right: 0 !important;
+  margin-bottom: 4px !important;
+}
+
+/* 单层用户气泡主体（.agy-user-bubble-frame 或旧版触发容器） */
+html.agy-chat-native [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
+html.agy-chat-native [data-testid="user-input-step"] .agy-user-bubble-frame,
+html.agy-chat-native [class*="user-input-step"] .agy-user-bubble-frame,
+html.agy-chat-native [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
+html.agy-chat-native [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"],
+html.agy-chat-native.agy-native-light [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
+html.agy-chat-native.agy-native-light [data-testid="user-input-step"] .agy-user-bubble-frame,
+html.agy-chat-native.agy-native-light [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"] {
+  background: rgba(255, 255, 255, 0.70) !important;
+  backdrop-filter: blur(14px) saturate(145%) brightness(1.1) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(145%) brightness(1.1) !important;
+  border: 1px solid rgba(255, 255, 255, 0.85) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05) !important;
+  padding: 8px 12px !important;
+  width: auto !important;
+  max-width: 100% !important;
+}
+html.agy-chat-native [data-testid="user-input-step"] .agy-user-bubble-frame [data-testid="lifted-context-menu-trigger"] {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+html.agy-chat-native.agy-native-dark [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
+html.agy-chat-native.agy-native-dark [data-testid="user-input-step"] .agy-user-bubble-frame,
+html.agy-chat-native.agy-native-dark [class*="user-input-step"] .agy-user-bubble-frame,
+html.agy-chat-native.agy-native-dark [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
+html.agy-chat-native.agy-native-dark [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"],
+html.agy-chat-native .dark [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
+html.agy-chat-native .theme-dark [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
+html.agy-chat-native .dark [data-testid="user-input-step"] .agy-user-bubble-frame,
+html.agy-chat-native .theme-dark [data-testid="user-input-step"] .agy-user-bubble-frame,
 html.agy-chat-native .dark [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
 html.agy-chat-native .theme-dark [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"] {
-  background: rgba(15, 20, 32, 0.32) !important;
-  backdrop-filter: blur(10px) saturate(120%) !important;
-  -webkit-backdrop-filter: blur(10px) saturate(120%) !important;
-  border: none !important;
-  border-radius: 14px !important;
-  box-shadow: none !important;
+  background: rgba(16, 21, 34, 0.62) !important;
+  backdrop-filter: blur(14px) saturate(135%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(135%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22) !important;
+  padding: 8px 12px !important;
 }
+
+/* 用户气泡内文字与气泡外时间/操作栏对比度 */
+html.agy-chat-native.agy-native-light [data-testid="user-input-step"] [data-testid="user-message-content"],
+html.agy-chat-native.agy-native-light [data-testid="user-input-step"] .whitespace-pre-wrap {
+  color: #0f172a !important;
+}
+html.agy-chat-native.agy-native-dark [data-testid="user-input-step"] [data-testid="user-message-content"],
+html.agy-chat-native.agy-native-dark [data-testid="user-input-step"] .whitespace-pre-wrap,
+html.agy-chat-native .dark [data-testid="user-input-step"] [data-testid="user-message-content"],
+html.agy-chat-native .theme-dark [data-testid="user-input-step"] [data-testid="user-message-content"] {
+  color: #f8fafc !important;
+}
+html.agy-chat-native.agy-light-wallpaper [data-testid="user-message-actions"],
+html.agy-chat-native.agy-light-wallpaper [data-testid="user-message-actions"] span {
+  color: rgba(15, 23, 42, 0.72) !important;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.85) !important;
+}
+html.agy-chat-native.agy-dark-wallpaper [data-testid="user-message-actions"],
+html.agy-chat-native.agy-dark-wallpaper [data-testid="user-message-actions"] span,
+html.agy-chat-native.agy-native-dark [data-testid="user-message-actions"],
+html.agy-chat-native.agy-native-dark [data-testid="user-message-actions"] span,
+html.agy-chat-native .dark [data-testid="user-message-actions"],
+html.agy-chat-native .theme-dark [data-testid="user-message-actions"] {
+  color: rgba(241, 245, 249, 0.80) !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75) !important;
+}
+
 /* 用户消息右上角折叠按钮与操作胶囊同步极简去重边框 */
 html.agy-chat-native .user-bubble-toggle-btn,
 html.agy-chat-native .agy-user-collapse-btn,
@@ -5943,11 +6110,16 @@ html.agy-chat-native [class*="user-input-buttons"] {
 }
 html.agy-chat-native .user-bubble-toggle-btn:hover,
 html.agy-chat-native .agy-user-collapse-btn:hover {
+  background: rgba(15, 23, 42, 0.08) !important;
+}
+html.agy-chat-native.agy-native-dark .user-bubble-toggle-btn:hover,
+html.agy-chat-native.agy-native-dark .agy-user-collapse-btn:hover,
+html.agy-chat-native .dark .user-bubble-toggle-btn:hover,
+html.agy-chat-native .theme-dark .user-bubble-toggle-btn:hover {
   background: rgba(255, 255, 255, 0.14) !important;
 }
 
-/* 19.3 全对话流文字反差与次级小字提亮（消灭 5/5 steps、时间戳、图标发灰看不清） */
-/* 浅色原生 + 浅色壁纸 */
+/* 19.3 全对话流正文与次级小字：纯透背景下按壁纸明暗自适应高对比字色与柔和防干扰阴影 */
 html.agy-chat-native.agy-light-wallpaper:not(.agy-native-dark) [data-testid="agent-response"],
 html.agy-chat-native.agy-light-wallpaper:not(.agy-native-dark) [data-testid="agent-response"] .leading-relaxed,
 html.agy-chat-native.agy-light-wallpaper:not(.agy-native-dark) div[aria-label="Agent response"],
@@ -5961,11 +6133,18 @@ html.agy-chat-native:not(.agy-dark-wallpaper).agy-native-light [data-testid="age
 html.agy-chat-native:not(.agy-dark-wallpaper).agy-native-light [data-testid="agent-response"] .leading-relaxed,
 html.agy-chat-native:not(.agy-dark-wallpaper).agy-native-light div.flex.flex-col:has(> [data-testid="turn-cards-container"]) .leading-relaxed {
   color: #060a14 !important;
-  font-weight: 550 !important;
-  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.95), 0 0 10px rgba(255, 255, 255, 0.85) !important;
+  font-weight: 500 !important;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.90), 0 0 8px rgba(255, 255, 255, 0.65) !important;
+}
+html.agy-chat-native.agy-light-wallpaper:not(.agy-native-dark) [data-testid="agent-response"] [class*="text-muted-foreground"],
+html.agy-chat-native.agy-light-wallpaper:not(.agy-native-dark) [data-testid="agent-response"] [class*="text-secondary-foreground"],
+html.agy-chat-native.agy-light-wallpaper:not(.agy-native-dark) div.flex.flex-col:has(> [data-testid="turn-cards-container"]) [class*="text-muted-foreground"],
+html.agy-chat-native.agy-light-wallpaper:not(.agy-native-dark) div.flex.flex-col:has(> [data-testid="turn-cards-container"]) [class*="text-secondary-foreground"] {
+  color: rgba(15, 23, 42, 0.86) !important;
+  opacity: 1 !important;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.88), 0 0 6px rgba(255, 255, 255, 0.60) !important;
 }
 
-/* 深色原生主题或深色壁纸：全对话流统一亮白字 + 双层深色柔和阴影 */
 html.agy-chat-native.agy-dark-wallpaper [data-testid="agent-response"],
 html.agy-chat-native.agy-dark-wallpaper [data-testid="agent-response"] .leading-relaxed,
 html.agy-chat-native.agy-dark-wallpaper div[aria-label="Agent response"],
@@ -5993,11 +6172,9 @@ html.agy-chat-native .theme-dark [data-testid="tool-group-collapsible"],
 html.agy-chat-native .theme-dark [data-testid="worked-for-collapsible"],
 html.agy-chat-native .theme-dark [data-testid="thinking-collapsible-trigger"] {
   color: #f8fafc !important;
-  font-weight: 500 !important;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92), 0 0 12px rgba(0, 0, 0, 0.72) !important;
+  font-weight: 480 !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85), 0 0 8px rgba(0, 0, 0, 0.55) !important;
 }
-
-/* 对话流次级说明文字（如 5/5 steps、时间、弱化提示、操作图标）同步提亮防融入壁纸 */
 html.agy-chat-native.agy-dark-wallpaper [data-testid="agent-response"] [class*="text-muted-foreground"],
 html.agy-chat-native.agy-dark-wallpaper [data-testid="agent-response"] [class*="text-secondary-foreground"],
 html.agy-chat-native.agy-dark-wallpaper div.flex.flex-col:has(> [data-testid="turn-cards-container"]) [class*="text-muted-foreground"],
@@ -6010,28 +6187,19 @@ html.agy-chat-native .dark [data-testid="agent-response"] [class*="text-muted-fo
 html.agy-chat-native .dark [data-testid="agent-response"] [class*="text-secondary-foreground"],
 html.agy-chat-native .dark div.flex.flex-col:has(> [data-testid="turn-cards-container"]) [class*="text-muted-foreground"],
 html.agy-chat-native .dark div.flex.flex-col:has(> [data-testid="turn-cards-container"]) [class*="text-secondary-foreground"] {
-  color: rgba(241, 245, 249, 0.90) !important;
+  color: rgba(241, 245, 249, 0.88) !important;
   opacity: 1 !important;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92), 0 0 10px rgba(0, 0, 0, 0.70) !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85), 0 0 8px rgba(0, 0, 0, 0.55) !important;
 }
-html.agy-chat-native.agy-light-wallpaper:not(.agy-native-dark) [data-testid="agent-response"] [class*="text-muted-foreground"],
-html.agy-chat-native.agy-light-wallpaper:not(.agy-native-dark) [data-testid="agent-response"] [class*="text-secondary-foreground"],
-html.agy-chat-native.agy-light-wallpaper:not(.agy-native-dark) div.flex.flex-col:has(> [data-testid="turn-cards-container"]) [class*="text-muted-foreground"],
-html.agy-chat-native.agy-light-wallpaper:not(.agy-native-dark) div.flex.flex-col:has(> [data-testid="turn-cards-container"]) [class*="text-secondary-foreground"] {
-  color: rgba(15, 23, 42, 0.88) !important;
-  opacity: 1 !important;
-  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.95), 0 0 8px rgba(255, 255, 255, 0.80) !important;
-}
-
 html.agy-chat-native.agy-dark-wallpaper [data-testid="agent-response"] a,
 html.agy-chat-native.agy-native-dark [data-testid="agent-response"] a,
 html.agy-chat-native div[aria-label="Agent response"] a,
 html.agy-chat-native div[aria-label="智能体回复"] a {
   color: #93c5fd !important;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85) !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.80) !important;
 }
 
-/* 19.4 表格与引用块：保持无底色通透 + 清晰细线 + 高对比字色 */
+/* 19.4 表格与引用块：无底色通透 + 清晰细线 + 统一对比字色 */
 html.agy-chat-native [data-testid="agent-response"] div:has(> table),
 html.agy-chat-native div[aria-label="Agent response"] div:has(> table),
 html.agy-chat-native div[aria-label="智能体回复"] div:has(> table),
@@ -6068,7 +6236,7 @@ html.agy-chat-native.agy-light-wallpaper:not(.agy-native-dark) div.flex.flex-col
 html.agy-chat-native.agy-light-wallpaper:not(.agy-native-dark) div.flex.flex-col:has(> [data-testid="turn-cards-container"]) table td {
   color: #060a14 !important;
   border-color: rgba(15, 23, 42, 0.20) !important;
-  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.95), 0 0 10px rgba(255, 255, 255, 0.85) !important;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.90), 0 0 8px rgba(255, 255, 255, 0.65) !important;
 }
 html.agy-chat-native.agy-dark-wallpaper [data-testid="agent-response"] table,
 html.agy-chat-native.agy-dark-wallpaper [data-testid="agent-response"] table th,
@@ -6087,16 +6255,10 @@ html.agy-chat-native.agy-dark-wallpaper div.flex.flex-col:has(> [data-testid="tu
 html.agy-chat-native.agy-dark-wallpaper div.flex.flex-col:has(> [data-testid="turn-cards-container"]) table td,
 html.agy-chat-native.agy-native-dark div.flex.flex-col:has(> [data-testid="turn-cards-container"]) table,
 html.agy-chat-native.agy-native-dark div.flex.flex-col:has(> [data-testid="turn-cards-container"]) table th,
-html.agy-chat-native.agy-native-dark div.flex.flex-col:has(> [data-testid="turn-cards-container"]) table td,
-html.agy-chat-native .dark div.flex.flex-col:has(> [data-testid="turn-cards-container"]) table,
-html.agy-chat-native .dark div.flex.flex-col:has(> [data-testid="turn-cards-container"]) table th,
-html.agy-chat-native .dark div.flex.flex-col:has(> [data-testid="turn-cards-container"]) table td,
-html.agy-chat-native .theme-dark div.flex.flex-col:has(> [data-testid="turn-cards-container"]) table,
-html.agy-chat-native .theme-dark div.flex.flex-col:has(> [data-testid="turn-cards-container"]) table th,
-html.agy-chat-native .theme-dark div.flex.flex-col:has(> [data-testid="turn-cards-container"]) table td {
+html.agy-chat-native.agy-native-dark div.flex.flex-col:has(> [data-testid="turn-cards-container"]) table td {
   color: #f8fafc !important;
-  border-color: rgba(255, 255, 255, 0.24) !important;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92), 0 0 12px rgba(0, 0, 0, 0.72) !important;
+  border-color: rgba(255, 255, 255, 0.22) !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85), 0 0 8px rgba(0, 0, 0, 0.55) !important;
 }
 html.agy-chat-native table code {
   text-shadow: none !important;
@@ -6112,7 +6274,7 @@ html.agy-chat-native div.flex.flex-col:has(> [data-testid="turn-cards-container"
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   border: none !important;
-  border-left: 3px solid rgba(15, 23, 42, 0.35) !important;
+  border-left: 3px solid rgba(15, 23, 42, 0.30) !important;
   border-radius: 0 !important;
   padding: 2px 12px !important;
 }
@@ -6121,24 +6283,86 @@ html.agy-chat-native.agy-native-dark [data-testid="agent-response"] blockquote,
 html.agy-chat-native .dark [data-testid="agent-response"] blockquote,
 html.agy-chat-native .theme-dark [data-testid="agent-response"] blockquote,
 html.agy-chat-native.agy-native-dark div.flex.flex-col:has(> [data-testid="turn-cards-container"]) blockquote {
-  border-left-color: rgba(248, 250, 252, 0.45) !important;
+  border-left-color: rgba(248, 250, 252, 0.40) !important;
 }
 
-/* 19.5 代码块保留轻量语义磨砂底衬（原版即独立块，保护语法高亮不与壁纸混色） */
+/* 19.5 代码块、行内代码与底部输入框：在纯透背景上统一使用轻透磨砂玻璃，告别 92% 死白贴纸 */
+html.agy-chat-native [data-testid="conversation-view"] pre,
 html.agy-chat-native [data-testid="agent-response"] pre,
 html.agy-chat-native div[aria-label="Agent response"] pre,
 html.agy-chat-native div[aria-label="智能体回复"] pre,
-html.agy-chat-native div.flex.flex-col:has(> [data-testid="turn-cards-container"]) pre {
+html.agy-chat-native div.flex.flex-col:has(> [data-testid="turn-cards-container"]) pre,
+html.agy-chat-native.agy-native-light [data-testid="conversation-view"] pre,
+html.agy-chat-native.agy-native-light [data-testid="agent-response"] pre,
+html.agy-chat-native.agy-native-light div[aria-label="Agent response"] pre {
+  background-color: rgba(255, 255, 255, 0.68) !important;
+  border: 1px solid rgba(255, 255, 255, 0.80) !important;
+  border-radius: 10px !important;
   backdrop-filter: blur(14px) saturate(140%) !important;
   -webkit-backdrop-filter: blur(14px) saturate(140%) !important;
-  box-shadow: none !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04) !important;
   text-shadow: none !important;
 }
-html.agy-chat-native.agy-dark-wallpaper [data-testid="agent-response"] pre,
+html.agy-chat-native.agy-native-dark [data-testid="conversation-view"] pre,
 html.agy-chat-native.agy-native-dark [data-testid="agent-response"] pre,
+html.agy-chat-native .dark [data-testid="conversation-view"] pre,
 html.agy-chat-native .dark [data-testid="agent-response"] pre,
+html.agy-chat-native .theme-dark [data-testid="conversation-view"] pre,
 html.agy-chat-native .theme-dark [data-testid="agent-response"] pre,
 html.agy-chat-native.agy-native-dark div.flex.flex-col:has(> [data-testid="turn-cards-container"]) pre {
-  background-color: rgba(10, 14, 24, 0.68) !important;
+  background-color: rgba(12, 16, 28, 0.64) !important;
   border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.20) !important;
+}
+html.agy-chat-native [data-testid="conversation-view"] p code:not(pre code),
+html.agy-chat-native [data-testid="conversation-view"] li code:not(pre code),
+html.agy-chat-native [data-testid="agent-response"] p code:not(pre code),
+html.agy-chat-native [data-testid="agent-response"] li code:not(pre code),
+html.agy-chat-native.agy-native-light [data-testid="conversation-view"] p code:not(pre code),
+html.agy-chat-native.agy-native-light [data-testid="conversation-view"] li code:not(pre code),
+html.agy-chat-native.agy-native-light [data-testid="agent-response"] p code:not(pre code),
+html.agy-chat-native.agy-native-light [data-testid="agent-response"] li code:not(pre code) {
+  background-color: rgba(255, 255, 255, 0.70) !important;
+  border: 1px solid rgba(15, 23, 42, 0.09) !important;
+  color: #0f172a !important;
+  text-shadow: none !important;
+}
+html.agy-chat-native.agy-native-dark [data-testid="conversation-view"] p code:not(pre code),
+html.agy-chat-native.agy-native-dark [data-testid="conversation-view"] li code:not(pre code),
+html.agy-chat-native.agy-native-dark [data-testid="agent-response"] p code:not(pre code),
+html.agy-chat-native.agy-native-dark [data-testid="agent-response"] li code:not(pre code),
+html.agy-chat-native .dark [data-testid="conversation-view"] p code:not(pre code),
+html.agy-chat-native .dark [data-testid="conversation-view"] li code:not(pre code),
+html.agy-chat-native .dark [data-testid="agent-response"] p code:not(pre code),
+html.agy-chat-native .dark [data-testid="agent-response"] li code:not(pre code),
+html.agy-chat-native .theme-dark [data-testid="conversation-view"] p code:not(pre code),
+html.agy-chat-native .theme-dark [data-testid="conversation-view"] li code:not(pre code),
+html.agy-chat-native .theme-dark [data-testid="agent-response"] p code:not(pre code),
+html.agy-chat-native .theme-dark [data-testid="agent-response"] li code:not(pre code) {
+  background-color: rgba(255, 255, 255, 0.13) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  color: #eaf2ff !important;
+}
+
+/* 底部输入框：统一圆角与轻边框透感玻璃 */
+html.agy-chat-native div[class*="bg-card-border"]:not([role="dialog"]):not([role="dialog"] *):not(.settings-modal-container):not(.settings-modal-container *):has([contenteditable]),
+html.agy-chat-native div[class*="rounded-2xl"]:not([role="dialog"]):not([role="dialog"] *):not(.settings-modal-container):not(.settings-modal-container *):has([contenteditable]),
+html.agy-chat-native.agy-native-light div[class*="rounded-2xl"]:not([role="dialog"]):not([role="dialog"] *):not(.settings-modal-container):not(.settings-modal-container *):has([contenteditable]) {
+  background-color: rgba(255, 255, 255, 0.68) !important;
+  backdrop-filter: blur(22px) saturate(155%) brightness(1.1) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(155%) brightness(1.1) !important;
+  border: 1px solid rgba(255, 255, 255, 0.85) !important;
+  border-radius: 16px !important;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.06) !important;
+}
+html.agy-chat-native.agy-native-dark div[class*="bg-card-border"]:not([role="dialog"]):not([role="dialog"] *):not(.settings-modal-container):not(.settings-modal-container *):has([contenteditable]),
+html.agy-chat-native.agy-native-dark div[class*="rounded-2xl"]:not([role="dialog"]):not([role="dialog"] *):not(.settings-modal-container):not(.settings-modal-container *):has([contenteditable]),
+html.agy-chat-native .dark div[class*="rounded-2xl"]:not([role="dialog"]):not([role="dialog"] *):not(.settings-modal-container):not(.settings-modal-container *):has([contenteditable]),
+html.agy-chat-native .theme-dark div[class*="rounded-2xl"]:not([role="dialog"]):not([role="dialog"] *):not(.settings-modal-container):not(.settings-modal-container *):has([contenteditable]) {
+  background-color: rgba(14, 18, 28, 0.62) !important;
+  backdrop-filter: blur(22px) saturate(150%) brightness(0.78) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(150%) brightness(0.78) !important;
+  border: 1px solid rgba(255, 255, 255, 0.13) !important;
+  border-radius: 16px !important;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.28) !important;
 }

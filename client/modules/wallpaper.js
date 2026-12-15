@@ -2214,23 +2214,29 @@ export function initWallpaper(options = {}) {
   function enhanceSingleBubble(step) {
     if (!step || step.classList.contains('user-input-buttons-container')) return;
 
-    // 优先匹配新版官方统一父容器：包裹媒体附件与气泡文本的 max-w-[80%] 容器
-    const unifiedCard = step.querySelector('.max-w-\\[80\\%\\]') ||
-                        step.querySelector('div:has(> [data-testid="user-message-media-scroll"]), div:has(> [data-testid="user-message-bubble"])');
+    // 优先匹配真正的文本气泡框（不含上方图片/文件附件与下方操作栏，还原原生层级关系）
+    const outerGroup = step.querySelector('.max-w-\\[80\\%\\]');
+    const bubbleFrame = step.querySelector('.agy-user-bubble-frame') ||
+                        step.querySelector('[data-testid="lifted-context-menu-trigger"]') ||
+                        step.querySelector('div.relative.p-px.rounded-xl.bg-card-border') ||
+                        step.querySelector('[data-testid="user-message-bubble"]') ||
+                        step.querySelector('.bg-card');
 
-    const legacyCard = step.querySelector('[data-testid="lifted-context-menu-trigger"]') ||
-                       step.querySelector('div.relative.p-px.rounded-xl.bg-card-border') ||
-                       step.querySelector('.bg-card');
+    const card = bubbleFrame || outerGroup || step;
 
-    const card = unifiedCard || legacyCard || step;
-    if (unifiedCard && !unifiedCard.classList.contains('user-bubble-card')) {
-      unifiedCard.classList.add('user-bubble-card');
+    // 清理旧版曾挂在外层 max-w-[80%] 容器上的 .user-bubble-card 与折叠按钮，保证图片/文件始终独立在气泡外上方
+    if (outerGroup && outerGroup !== card) {
+      outerGroup.classList.remove('user-bubble-card');
+      outerGroup.removeAttribute('data-user-collapsed');
+      outerGroup.removeAttribute('data-has-text');
+      for (const child of Array.from(outerGroup.children)) {
+        if (child.classList && (child.classList.contains('user-bubble-toggle-btn') || child.classList.contains('agy-user-collapse-btn'))) {
+          child.remove();
+        }
+      }
     }
-
-    // 若存在旧内层残留的折叠按钮则清理，确保折叠胶囊统一定位在最外层卡片右上角
-    if (unifiedCard && legacyCard && legacyCard !== unifiedCard) {
-      const oldInnerBtn = legacyCard.querySelector('.user-bubble-toggle-btn, .agy-user-collapse-btn');
-      if (oldInnerBtn) oldInnerBtn.remove();
+    if (card && card !== step && !card.classList.contains('user-bubble-card')) {
+      card.classList.add('user-bubble-card');
     }
 
     const textEl = step.querySelector('[data-quotable="true"]') ||
@@ -2238,24 +2244,16 @@ export function initWallpaper(options = {}) {
                    step.querySelector('[data-testid="user-message-content"]') ||
                    step.querySelector('.user-bubble-text');
 
-    const hasRealImg = !!step.querySelector(
-      'button[aria-label*=".png"], button[aria-label*=".jpg"], button[aria-label*=".jpeg"], button[aria-label*=".webp"], div[data-no-scroll-jump="true"] img, img:not([src*=".svg"]):not(.context-scope-mention img), [data-testid="user-message-media-scroll"] img, [data-testid="user-message-media-scroll"]'
-    );
-
     // 纯内存瞬时判定：换行数与字数，0 次读取 scrollHeight 避免强制回流
     // 注意：严禁回退读取 step.textContent，否则会误读时间戳("15m ago")与操作按钮文本导致无文字被误判为有文字
     const textContent = (textEl ? textEl.textContent : '').trim();
     const lineCount = textContent.split(/\r?\n/).filter(Boolean).length;
     const hasText = textContent.length > 0;
 
-    // 关键架构防线：
-    // 若完全没有文字只有图片/文件（图片自带 64px 缩略图横排），绝不作为超长内容折叠！
-    // 杜绝“只有图片默认收起”导致消息完全不可见且框体塌陷为微小空点的恶性体验。
+    // 仅对真正偏长的纯文本启用折叠按钮，不再因附带图片/文件而强制折叠短文本
     let isLongContent = false;
-    if (hasText) {
-      if (hasRealImg || lineCount > 1 || textContent.length > 45) {
-        isLongContent = true;
-      }
+    if (hasText && (lineCount > 3 || textContent.length > 100)) {
+      isLongContent = true;
     }
 
     if (step.getAttribute('data-agy-enhanced') === 'true' &&
