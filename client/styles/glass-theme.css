@@ -565,35 +565,39 @@
         }
 
         /* ========================================================
-           4.05 侧边栏分类大标题（项目列表、会话列表等）：
-           精致微光悬浮胶囊，与文件夹卡片、新建对话风格统一，高对比度锐利字迹，彻底告别模糊发虚
+           4.05 侧边栏分类大标题（已置顶、项目列表、会话列表等）：
+           极简原生风格（参考原版 Antigravity）：无气泡底色、无边框、无阴影，
+           仅保留克制的小号弱化标题文字与柔和的操作图标
            ======================================================== */
         [role="navigation"] div[class*="group/section-header"],
         [role="navigation"] [data-testid="section-header"] > div {
-          background: linear-gradient(180deg, rgba(255, 255, 255, 0.68) 0%, rgba(245, 247, 252, 0.52) 100%) !important;
-          border: 1px solid rgba(255, 255, 255, 0.85) !important;
-          border-radius: 8px !important;
-          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+          background: transparent !important;
+          background-color: transparent !important;
+          border: none !important;
+          border-radius: 0 !important;
+          box-shadow: none !important;
           box-sizing: border-box !important;
-          height: 28px !important;
-          padding-left: 10px !important;
-          padding-right: 6px !important;
-          margin-bottom: 6px !important;
+          height: 24px !important;
+          padding-left: 8px !important;
+          padding-right: 4px !important;
+          margin-top: 6px !important;
+          margin-bottom: 2px !important;
           display: flex !important;
           align-items: center !important;
           justify-content: space-between !important;
-          transition: all 0.18s ease !important;
+          transition: opacity 0.15s ease !important;
         }
 
-        /* 侧边栏分类大标题栏本身为静态容器，悬停时保持与常态一致，不产生背景异变 */
+        /* 侧边栏分类大标题栏本身为静态容器，悬停时保持完全透明 */
         [role="navigation"] div[class*="group/section-header"]:hover,
         [role="navigation"] [data-testid="section-header"] > div:hover {
-          background: linear-gradient(180deg, rgba(255, 255, 255, 0.68) 0%, rgba(245, 247, 252, 0.52) 100%) !important;
-          border: 1px solid rgba(255, 255, 255, 0.85) !important;
-          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+          background: transparent !important;
+          background-color: transparent !important;
+          border: none !important;
+          box-shadow: none !important;
         }
 
-        /* 标题文字容器与文字：清晰锐利纯黑墨色，纯净透明底衬，文字绝不挂 hover 背景 */
+        /* 标题文字容器与文字：小号克制排版，纯净透明底衬 */
         [role="navigation"] [class*="group/section-header"] h2,
         [role="navigation"] [data-testid="section-header"] h2 {
           opacity: 1 !important;
@@ -613,7 +617,7 @@
           display: flex !important;
           align-items: center !important;
           gap: 4px !important;
-          color: #0f172a !important;
+          color: rgba(15, 23, 42, 0.56) !important;
           background: transparent !important;
           background-color: transparent !important;
           box-shadow: none !important;
@@ -625,25 +629,25 @@
         [role="navigation"] [class*="group/section-header"] h2 span,
         [role="navigation"] [data-testid="section-header"] span,
         [role="navigation"] [data-testid="section-header"] h2 span {
-          font-size: 12px !important;
-          font-weight: 650 !important;
+          font-size: 11.5px !important;
+          font-weight: 500 !important;
           letter-spacing: 0.02em !important;
-          color: #0f172a !important;
+          color: rgba(15, 23, 42, 0.56) !important;
           text-shadow: none !important;
           opacity: 1 !important;
           background: transparent !important;
           background-color: transparent !important;
         }
 
-        /* 折叠箭头/下拉图标：精致微光交互元素，常驻可见，hover 效果独立呈现 */
+        /* 折叠箭头/下拉图标：轻量克制，悬停柔和提亮 */
         [role="navigation"] [class*="group/section-header"] svg.transition-\\[opacity\\,transform\\],
         [role="navigation"] [class*="group/section-header"] h2 button svg,
         [role="navigation"] [data-testid="section-header"] svg.transition-\\[opacity\\,transform\\],
         [role="navigation"] [data-testid="section-header"] h2 button svg {
-          color: #1e293b !important;
-          opacity: 0.85 !important;
-          width: 18px !important;
-          height: 18px !important;
+          color: rgba(15, 23, 42, 0.5) !important;
+          opacity: 0.75 !important;
+          width: 16px !important;
+          height: 16px !important;
           padding: 2px !important;
           border-radius: 4px !important;
           box-sizing: border-box !important;
@@ -651,21 +655,21 @@
           background-color: transparent !important;
           box-shadow: none !important;
           cursor: pointer !important;
-          transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, box-shadow 0.15s ease !important;
+          transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease !important;
         }
 
         [role="navigation"] [class*="group/section-header"]:hover h2 button svg,
         [role="navigation"] [data-testid="section-header"]:hover h2 button svg {
-          color: #000000 !important;
+          color: rgba(15, 23, 42, 0.85) !important;
           opacity: 1 !important;
         }
 
         [role="navigation"] [class*="group/section-header"] h2 button svg:hover,
         [role="navigation"] [data-testid="section-header"] h2 button svg:hover {
-          background-color: rgba(255, 255, 255, 0.85) !important;
-          color: #000000 !important;
+          background-color: rgba(15, 23, 42, 0.08) !important;
+          color: #0f172a !important;
           opacity: 1 !important;
-          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08) !important;
+          box-shadow: none !important;
         }
 
         /* 右侧操作按钮组（筛选、新建项目/对话等） */
@@ -680,37 +684,36 @@
           height: 22px !important;
           min-width: 22px !important;
           min-height: 22px !important;
-          border-radius: 6px !important;
+          border-radius: 5px !important;
           display: flex !important;
           align-items: center !important;
           justify-content: center !important;
           padding: 0 !important;
-          color: #1e293b !important;
-          opacity: 0.85 !important;
+          color: rgba(15, 23, 42, 0.55) !important;
+          opacity: 0.75 !important;
           background: transparent !important;
-          transition: all 0.15s ease !important;
+          transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease !important;
           border: none !important;
           box-shadow: none !important;
         }
 
         [role="navigation"] [class*="group/section-header"] .flex.items-center.justify-end button svg {
-          color: #1e293b !important;
-          width: 15px !important;
-          height: 15px !important;
-          opacity: 0.85 !important;
-          transition: all 0.15s ease !important;
+          color: rgba(15, 23, 42, 0.55) !important;
+          width: 14px !important;
+          height: 14px !important;
+          opacity: 0.8 !important;
+          transition: color 0.15s ease, opacity 0.15s ease !important;
         }
 
         [role="navigation"] [class*="group/section-header"] .flex.items-center.justify-end button:hover {
-          background-color: rgba(255, 255, 255, 0.85) !important;
-          color: #000000 !important;
+          background-color: rgba(15, 23, 42, 0.08) !important;
+          color: #0f172a !important;
           opacity: 1 !important;
-          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08) !important;
-          transform: scale(1.05) !important;
+          box-shadow: none !important;
         }
 
         [role="navigation"] [class*="group/section-header"] .flex.items-center.justify-end button:hover svg {
-          color: #000000 !important;
+          color: #0f172a !important;
           opacity: 1 !important;
         }
 
@@ -719,25 +722,27 @@
         .dark [role="navigation"] div[class*="group/section-header"],
         .theme-dark [role="navigation"] [data-testid="section-header"] > div,
         .dark [role="navigation"] [data-testid="section-header"] > div {
-          background: linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.06) 100%) !important;
-          border: 1px solid rgba(255, 255, 255, 0.14) !important;
-          box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25) !important;
+          background: transparent !important;
+          background-color: transparent !important;
+          border: none !important;
+          box-shadow: none !important;
         }
 
         .theme-dark [role="navigation"] div[class*="group/section-header"]:hover,
         .dark [role="navigation"] div[class*="group/section-header"]:hover,
         .theme-dark [role="navigation"] [data-testid="section-header"] > div:hover,
         .dark [role="navigation"] [data-testid="section-header"] > div:hover {
-          background: linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.06) 100%) !important;
-          border-color: rgba(255, 255, 255, 0.14) !important;
-          box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25) !important;
+          background: transparent !important;
+          background-color: transparent !important;
+          border: none !important;
+          box-shadow: none !important;
         }
 
         .theme-dark [role="navigation"] [class*="group/section-header"] span,
         .dark [role="navigation"] [class*="group/section-header"] span,
         .theme-dark [role="navigation"] [data-testid="section-header"] span,
         .dark [role="navigation"] [data-testid="section-header"] span {
-          color: #f1f5f9 !important;
+          color: rgba(226, 232, 240, 0.48) !important;
           background: transparent !important;
           background-color: transparent !important;
         }
@@ -758,7 +763,7 @@
         .dark [role="navigation"] [data-testid="section-header"] h2 button:hover,
         .dark [role="navigation"] [data-testid="section-header"] h2 button:focus,
         .dark [role="navigation"] [data-testid="section-header"] h2 button:active {
-          color: #e2e8f0 !important;
+          color: rgba(226, 232, 240, 0.48) !important;
           background: transparent !important;
           background-color: transparent !important;
           box-shadow: none !important;
@@ -773,32 +778,39 @@
         .dark [role="navigation"] [data-testid="section-header"] svg.transition-\\[opacity\\,transform\\],
         .theme-dark [role="navigation"] [data-testid="section-header"] h2 button svg,
         .dark [role="navigation"] [data-testid="section-header"] h2 button svg {
-          color: #cbd5e1 !important;
-          opacity: 0.9 !important;
+          color: rgba(203, 213, 225, 0.55) !important;
+          opacity: 0.8 !important;
           background: transparent !important;
           background-color: transparent !important;
           box-shadow: none !important;
+        }
+
+        .theme-dark [role="navigation"] [class*="group/section-header"]:hover h2 button svg,
+        .dark [role="navigation"] [class*="group/section-header"]:hover h2 button svg,
+        .theme-dark [role="navigation"] [data-testid="section-header"]:hover h2 button svg,
+        .dark [role="navigation"] [data-testid="section-header"]:hover h2 button svg {
+          color: rgba(226, 232, 240, 0.85) !important;
         }
 
         .theme-dark [role="navigation"] [class*="group/section-header"] h2 button svg:hover,
         .dark [role="navigation"] [class*="group/section-header"] h2 button svg:hover,
         .theme-dark [role="navigation"] [data-testid="section-header"] h2 button svg:hover,
         .dark [role="navigation"] [data-testid="section-header"] h2 button svg:hover {
-          background-color: rgba(255, 255, 255, 0.18) !important;
+          background-color: rgba(255, 255, 255, 0.1) !important;
           color: #ffffff !important;
           opacity: 1 !important;
-          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25) !important;
+          box-shadow: none !important;
         }
 
         .theme-dark [role="navigation"] [class*="group/section-header"] .flex.items-center.justify-end svg,
         .dark [role="navigation"] [class*="group/section-header"] .flex.items-center.justify-end svg {
-          color: #cbd5e1 !important;
-          opacity: 0.9 !important;
+          color: rgba(203, 213, 225, 0.55) !important;
+          opacity: 0.8 !important;
         }
 
         .theme-dark [role="navigation"] [class*="group/section-header"] .flex.items-center.justify-end button:hover,
         .dark [role="navigation"] [class*="group/section-header"] .flex.items-center.justify-end button:hover {
-          background-color: rgba(255, 255, 255, 0.18) !important;
+          background-color: rgba(255, 255, 255, 0.1) !important;
           color: #ffffff !important;
         }
 
@@ -809,16 +821,19 @@
         }
 
         /* ========================================================
-           4.1 文件夹条目（项目卡片）：保留精致的轻微高亮胶囊底色
+           4.1 文件夹条目（项目行）：极简原生扁平样式，常态完全透明无气泡，仅悬停微亮
            ======================================================== */
         [role="navigation"] [data-project-card="true"],
         [role="navigation"] button[data-project-card="true"],
         [role="navigation"] button[class*="group/headerbtn"] {
-          background-color: rgba(255, 255, 255, 0.55) !important;
+          background-color: transparent !important;
+          background: transparent !important;
           backdrop-filter: none !important;
           -webkit-backdrop-filter: none !important;
-          border-radius: 8px !important;
-          box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04) !important;
+          border: none !important;
+          border-radius: 6px !important;
+          box-shadow: none !important;
+          transition: background-color 0.15s ease, color 0.15s ease !important;
         }
         .theme-dark [role="navigation"] [data-project-card="true"],
         .dark [role="navigation"] [data-project-card="true"],
@@ -826,33 +841,37 @@
         .dark [role="navigation"] button[data-project-card="true"],
         .theme-dark [role="navigation"] button[class*="group/headerbtn"],
         .dark [role="navigation"] button[class*="group/headerbtn"] {
-          background-color: rgba(255, 255, 255, 0.12) !important;
+          background-color: transparent !important;
+          background: transparent !important;
           backdrop-filter: none !important;
           -webkit-backdrop-filter: none !important;
-          border-radius: 8px !important;
-          box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25) !important;
+          border: none !important;
+          border-radius: 6px !important;
+          box-shadow: none !important;
         }
 
-        /* 文件夹条目鼠标悬停 Hover：高亮微光增强（零模糊开销） */
+        /* 文件夹条目鼠标悬停 Hover：轻量扁平高亮（零阴影、零模糊） */
         [role="navigation"] [data-project-card="true"]:hover,
         [role="navigation"] button[data-project-card="true"]:hover,
         [role="navigation"] button[class*="group/headerbtn"]:hover {
-          background-color: rgba(255, 255, 255, 0.85) !important;
+          background-color: rgba(255, 255, 255, 0.32) !important;
           backdrop-filter: none !important;
           -webkit-backdrop-filter: none !important;
-          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06) !important;
+          box-shadow: none !important;
         }
         .theme-dark [role="navigation"] [data-project-card="true"]:hover,
         .dark [role="navigation"] [data-project-card="true"]:hover,
+        .theme-dark [role="navigation"] button[data-project-card="true"]:hover,
+        .dark [role="navigation"] button[data-project-card="true"]:hover,
         .theme-dark [role="navigation"] button[class*="group/headerbtn"]:hover,
         .dark [role="navigation"] button[class*="group/headerbtn"]:hover {
-          background-color: rgba(255, 255, 255, 0.22) !important;
+          background-color: rgba(255, 255, 255, 0.06) !important;
           backdrop-filter: none !important;
           -webkit-backdrop-filter: none !important;
-          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35) !important;
+          box-shadow: none !important;
         }
 
-        /* 文件夹项目名称与图标颜色加深（优雅深墨灰 #0f172a，清晰易读） */
+        /* 文件夹项目名称与图标颜色加深（清晰区分于子会话，保持克制层级） */
         [role="navigation"] [data-project-card="true"],
         [role="navigation"] [data-project-card="true"] span,
         [role="navigation"] button[data-project-card="true"],
@@ -863,19 +882,19 @@
         }
         [role="navigation"] [data-project-card="true"] svg,
         [role="navigation"] [class*="group/headerbtn"] svg {
-          color: #334155 !important;
-          opacity: 0.95 !important;
+          color: #475569 !important;
+          opacity: 0.9 !important;
         }
         [role="navigation"] [data-project-card="true"]:hover,
         [role="navigation"] [data-project-card="true"]:hover span,
         [role="navigation"] [class*="group/headerbtn"]:hover,
         [role="navigation"] [class*="group/headerbtn"]:hover span {
           color: #000000 !important;
-          font-weight: 600 !important;
+          font-weight: 500 !important;
         }
         [role="navigation"] [data-project-card="true"]:hover svg,
         [role="navigation"] [class*="group/headerbtn"]:hover svg {
-          color: #000000 !important;
+          color: #0f172a !important;
           opacity: 1 !important;
         }
         .theme-dark [role="navigation"] [data-project-card="true"],
@@ -893,6 +912,22 @@
         .theme-dark [role="navigation"] [class*="group/headerbtn"] svg,
         .dark [role="navigation"] [class*="group/headerbtn"] svg {
           color: #94a3b8 !important;
+        }
+        .theme-dark [role="navigation"] [data-project-card="true"]:hover,
+        .dark [role="navigation"] [data-project-card="true"]:hover,
+        .theme-dark [role="navigation"] [data-project-card="true"]:hover span,
+        .dark [role="navigation"] [data-project-card="true"]:hover span,
+        .theme-dark [role="navigation"] [class*="group/headerbtn"]:hover,
+        .dark [role="navigation"] [class*="group/headerbtn"]:hover,
+        .theme-dark [role="navigation"] [class*="group/headerbtn"]:hover span,
+        .dark [role="navigation"] [class*="group/headerbtn"]:hover span {
+          color: #ffffff !important;
+        }
+        .theme-dark [role="navigation"] [data-project-card="true"]:hover svg,
+        .dark [role="navigation"] [data-project-card="true"]:hover svg,
+        .theme-dark [role="navigation"] [class*="group/headerbtn"]:hover svg,
+        .dark [role="navigation"] [class*="group/headerbtn"]:hover svg {
+          color: #cbd5e1 !important;
         }
 
 
@@ -933,16 +968,16 @@
           box-shadow: none !important;
         }
 
-        /* 当前实际选中的会话：轻量淡雅高亮胶囊（比非hover文件夹标题0.55更淡），与其他会话清晰区分 */
+        /* 当前实际选中的会话：极简柔和选中底色（无阴影），与其他会话清晰区分 */
         [role="navigation"] [data-testid="conversation-row-sidebar"][data-selected="true"],
         [role="navigation"] [data-testid="conversation-row-sidebar"].bg-sidebar-secondary,
         [role="navigation"] div[data-testid="conversation-row-sidebar"][class*="bg-sidebar-secondary"] {
-          background-color: rgba(255, 255, 255, 0.38) !important;
-          background: rgba(255, 255, 255, 0.38) !important;
+          background-color: rgba(255, 255, 255, 0.42) !important;
+          background: rgba(255, 255, 255, 0.42) !important;
           backdrop-filter: none !important;
           -webkit-backdrop-filter: none !important;
-          border-radius: 8px !important;
-          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+          border-radius: 6px !important;
+          box-shadow: none !important;
         }
         .theme-dark [role="navigation"] [data-testid="conversation-row-sidebar"][data-selected="true"],
         .dark [role="navigation"] [data-testid="conversation-row-sidebar"][data-selected="true"],
@@ -950,12 +985,12 @@
         .dark [role="navigation"] [data-testid="conversation-row-sidebar"].bg-sidebar-secondary,
         .theme-dark [role="navigation"] div[data-testid="conversation-row-sidebar"][class*="bg-sidebar-secondary"],
         .dark [role="navigation"] div[data-testid="conversation-row-sidebar"][class*="bg-sidebar-secondary"] {
-          background-color: rgba(255, 255, 255, 0.08) !important;
-          background: rgba(255, 255, 255, 0.08) !important;
+          background-color: rgba(255, 255, 255, 0.09) !important;
+          background: rgba(255, 255, 255, 0.09) !important;
           backdrop-filter: none !important;
           -webkit-backdrop-filter: none !important;
-          border-radius: 8px !important;
-          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18) !important;
+          border-radius: 6px !important;
+          box-shadow: none !important;
         }
 
         /* 选中状态文字加粗清晰纯黑 */
@@ -991,7 +1026,7 @@
           opacity: 0.9 !important;
         }
 
-        /* 会话条目鼠标悬停 Hover：更加轻盈通透的微光底衬 */
+        /* 会话条目鼠标悬停 Hover：极简轻盈微光底衬 */
         [role="navigation"] [data-testid="conversation-row-sidebar"]:hover,
         [role="navigation"] [class*="hover:bg-sidebar-muted"]:hover,
         [role="navigation"] div[class*="group"]:not([data-project-card]):not([class*="section-header"]):not([data-testid="section-header"]):hover {
@@ -999,7 +1034,7 @@
           background: rgba(255, 255, 255, 0.28) !important;
           backdrop-filter: none !important;
           -webkit-backdrop-filter: none !important;
-          border-radius: 8px !important;
+          border-radius: 6px !important;
         }
         .theme-dark [role="navigation"] [data-testid="conversation-row-sidebar"]:hover,
         .dark [role="navigation"] [data-testid="conversation-row-sidebar"]:hover,
@@ -1007,11 +1042,11 @@
         .dark [role="navigation"] [class*="hover:bg-sidebar-muted"]:hover,
         .theme-dark [role="navigation"] div[class*="group"]:not([data-project-card]):not([class*="section-header"]):not([data-testid="section-header"]):hover,
         .dark [role="navigation"] div[class*="group"]:not([data-project-card]):not([class*="section-header"]):not([data-testid="section-header"]):hover {
-          background-color: rgba(255, 255, 255, 0.05) !important;
-          background: rgba(255, 255, 255, 0.05) !important;
+          background-color: rgba(255, 255, 255, 0.06) !important;
+          background: rgba(255, 255, 255, 0.06) !important;
           backdrop-filter: none !important;
           -webkit-backdrop-filter: none !important;
-          border-radius: 8px !important;
+          border-radius: 6px !important;
         }
 
         /* 会话条目文本（未激活状态）：高对比度深墨黑，清晰锐利易读 */
@@ -1199,18 +1234,20 @@
            4.3 侧边栏通用操作按钮（新建对话、对话历史、Automations、自定义、设置）
            加深字体颜色与图标对比度，彻底解决浅色模式下发灰发淡问题
            ======================================================== */
-        /* 新建对话主按钮：精致高亮悬浮胶囊底色与深色字（无子模糊） */
+        /* 新建对话主按钮：极简原生扁平样式（常态透明无边框气泡，悬停柔和提亮） */
         [role="navigation"] a[data-testid="new-conversation-button"] {
-          background: rgba(255, 255, 255, 0.75) !important;
+          background: transparent !important;
+          background-color: transparent !important;
           backdrop-filter: none !important;
           -webkit-backdrop-filter: none !important;
-          border: 1px solid rgba(255, 255, 255, 0.85) !important;
-          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05) !important;
+          border: none !important;
+          border-radius: 6px !important;
+          box-shadow: none !important;
           color: #0f172a !important;
           font-weight: 500 !important;
         }
         [role="navigation"] a[data-testid="new-conversation-button"]:hover {
-          background: rgba(255, 255, 255, 0.85) !important;
+          background: rgba(255, 255, 255, 0.36) !important;
           color: #000000 !important;
         }
 
@@ -1255,10 +1292,10 @@
         [role="navigation"] > div a:hover,
         [role="navigation"] > div button:hover,
         [role="navigation"] button.popover-trigger-element:hover {
-          background-color: rgba(255, 255, 255, 0.42) !important;
+          background-color: rgba(255, 255, 255, 0.32) !important;
           backdrop-filter: none !important;
           -webkit-backdrop-filter: none !important;
-          border-radius: 8px !important;
+          border-radius: 6px !important;
         }
 
         /* 确保大标题文字按钮绝对不挂 hover 背景（hover 效果仅赋于下拉箭头） */
@@ -1293,8 +1330,10 @@
 
         /* 深色模式适配 */
         .theme-dark [role="navigation"] > div a:hover,
-        .theme-dark [role="navigation"] > div button:hover {
-          background-color: rgba(255, 255, 255, 0.1) !important;
+        .theme-dark [role="navigation"] > div button:hover,
+        .dark [role="navigation"] > div a:hover,
+        .dark [role="navigation"] > div button:hover {
+          background-color: rgba(255, 255, 255, 0.06) !important;
         }
 
         .theme-dark [role="navigation"] [class*="group/section-header"] h2 button:hover,
@@ -1308,9 +1347,16 @@
 
         .theme-dark [role="navigation"] a[data-testid="new-conversation-button"],
         .dark [role="navigation"] a[data-testid="new-conversation-button"] {
-          background: rgba(255, 255, 255, 0.08) !important;
-          border: 1px solid rgba(255, 255, 255, 0.12) !important;
-          color: #f1f5f9 !important;
+          background: transparent !important;
+          background-color: transparent !important;
+          border: none !important;
+          box-shadow: none !important;
+          color: #e2e8f0 !important;
+        }
+        .theme-dark [role="navigation"] a[data-testid="new-conversation-button"]:hover,
+        .dark [role="navigation"] a[data-testid="new-conversation-button"]:hover {
+          background: rgba(255, 255, 255, 0.07) !important;
+          color: #ffffff !important;
         }
 
         .theme-dark [role="navigation"] a[data-testid="history-button"],
