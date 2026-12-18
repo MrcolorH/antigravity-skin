@@ -87,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
   private var isDismissing = false
   private var isRelaunching = false
   private var relaunchStartedAt = Date.distantPast
+  private var hasRelaunchedAppActivated = false
   private var pollTimer: Timer?
   private var syncTimer: Timer?
   private var fallbackTimer: Timer?
@@ -241,6 +242,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     }
   }
 
+  private var isInRelaunchHandoff: Bool {
+    isRelaunching && !hasRelaunchedAppActivated && Date().timeIntervalSince(relaunchStartedAt) < 2.0
+  }
+
+  private func isInStartupLock(isOtherAppFront: Bool) -> Bool {
+    !isOtherAppFront && Date().timeIntervalSince(startedAt) < 2.5
+  }
+
   private func resetSplashSessionState() {
     pollTimer?.invalidate()
     pollTimer = nil
@@ -251,6 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     isReadySignaled = false
     isDismissing = false
     hasSeenRealWindow = false
+    hasRelaunchedAppActivated = false
     missingRealWindowSince = nil
     isRealAppHidden = false
     isMinimizedByUser = false
@@ -503,7 +513,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     win.isOpaque = false
     win.backgroundColor = .clear
     win.hasShadow = true
-    win.level = .normal
+    let frontId = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+    let isOtherAppFront = (frontId != nil && frontId != realBundleId && frontId != Bundle.main.bundleIdentifier)
+    win.level = (isInStartupLock(isOtherAppFront: isOtherAppFront) || isInRelaunchHandoff) ? .floating : .normal
     win.collectionBehavior = [.fullScreenAuxiliary]
     win.isMovableByWindowBackground = false
     win.isMovable = false
@@ -602,11 +614,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     try? html.write(to: tmpHtml, atomically: true, encoding: .utf8)
     wv.loadFileURL(tmpHtml, allowingReadAccessTo: URL(fileURLWithPath: "/"))
 
+    win.alphaValue = 0.0
     if let realWinId = latestRealWindowNumber {
       win.order(.above, relativeTo: realWinId)
     } else {
       win.makeKeyAndOrderFront(nil)
       win.orderFrontRegardless()
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak win] in
+      if let win = win, win.alphaValue < 1.0 {
+        win.alphaValue = 1.0
+      }
+    }
+  }
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    guard let win = self.window, !isDismissing else { return }
+    if win.alphaValue < 1.0 {
+      win.alphaValue = 1.0
     }
   }
 
@@ -953,14 +978,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
   private func bringRealAppToFrontBeneathSplash() {
     guard !isDismissing, let win = window else { return }
     guard let realApp = launchedApp ?? runningRealAntigravity(), !realApp.isTerminated else {
-      if win.level != .normal {
+      if !isInRelaunchHandoff && !isInStartupLock(isOtherAppFront: false) && win.level != .normal {
         win.level = .normal
       }
       return
     }
     if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == realBundleId {
-      if win.level != .normal {
-        win.level = .normal
+      let desiredLevel: NSWindow.Level = isInStartupLock(isOtherAppFront: false) ? .floating : .normal
+      if win.level != desiredLevel {
+        win.level = desiredLevel
       }
       if let realWinId = latestRealWindowNumber {
         win.order(.above, relativeTo: realWinId)
@@ -976,8 +1002,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) { [weak self] in
       guard let self = self, !self.isDismissing, let w = self.window else { return }
       if !self.isPointerDownOnSplash && Date() >= self.isActivatingRealAppUntil {
-        if w.level != .normal {
-          w.level = .normal
+        let desiredLevel: NSWindow.Level = self.isInStartupLock(isOtherAppFront: false) ? .floating : .normal
+        if w.level != desiredLevel {
+          w.level = desiredLevel
         }
         self.syncWindowToRealAntigravity()
       }
@@ -1020,12 +1047,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
       guard let self = self, !self.isDismissing, let win = self.window else { return }
       guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
       if app.bundleIdentifier == self.realBundleId {
+        self.hasRelaunchedAppActivated = true
         self.isActivatingRealAppUntil = Date.distantPast
         self.lastTuckedFrontPid = -1
         self.isRealAppHidden = app.isHidden
         self.isMinimizedByUser = false
-        if !self.isPointerDownOnSplash && win.level != .normal {
-          win.level = .normal
+        if !self.isPointerDownOnSplash {
+          let desiredLevel: NSWindow.Level = self.isInStartupLock(isOtherAppFront: false) ? .floating : .normal
+          if win.level != desiredLevel {
+            win.level = desiredLevel
+          }
         }
         if !self.isRealAppHidden {
           self.syncWindowToRealAntigravity()
@@ -1035,9 +1066,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
           self.bringRealAppToFrontBeneathSplash()
         }
       } else {
+        if self.isInRelaunchHandoff {
+          return
+        }
         self.isActivatingRealAppUntil = Date.distantPast
         self.isPointerDownOnSplash = false
-        win.level = .normal
+        if win.level != .normal {
+          win.level = .normal
+        }
         if !self.hasSeenRealWindow {
           win.orderOut(nil)
         } else if let realWinId = self.latestRealWindowNumber {
@@ -1105,6 +1141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
       let forwardedArgs = args.dropFirst().filter { !$0.hasPrefix("-psn_") }
       isRelaunching = true
       relaunchStartedAt = Date()
+      hasRelaunchedAppActivated = false
       launchedApp = nil
 
       prepareAndShowSplashFromConfig()
@@ -1189,7 +1226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
       self?.checkReadiness()
     }
 
-    syncTimer = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { [weak self] _ in
+    syncTimer = Timer.scheduledTimer(withTimeInterval: 0.01, repeats: true) { [weak self] _ in
       self?.syncWindowToRealAntigravity()
     }
   }
@@ -1266,14 +1303,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
           }
         }
       } else {
+        let inRelaunchHandoff = isInRelaunchHandoff
         let frontId = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        if let frontId = frontId, frontId != realBundleId && frontId != Bundle.main.bundleIdentifier {
+        let isOtherAppFront = (frontId != nil && frontId != realBundleId && frontId != Bundle.main.bundleIdentifier)
+        if !inRelaunchHandoff && isOtherAppFront {
           if win.isVisible {
             win.orderOut(nil)
           }
-        } else if !win.isVisible {
-          win.level = .normal
-          win.orderFrontRegardless()
+        } else {
+          let desiredLevel: NSWindow.Level = (inRelaunchHandoff || isInStartupLock(isOtherAppFront: isOtherAppFront)) ? .floating : .normal
+          if win.level != desiredLevel {
+            win.level = desiredLevel
+          }
+          if !win.isVisible {
+            win.orderFrontRegardless()
+          }
         }
       }
       return
@@ -1292,15 +1336,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     }
 
     let isUserInteracting = isPointerDownOnSplash || Date() < isActivatingRealAppUntil
-    if !isUserInteracting && win.level != .normal {
-      win.level = .normal
-    }
-
     // Bind Z-order directly above the real Antigravity window without fighting active pointer clicks or unrelated windows
     let frontApp = NSWorkspace.shared.frontmostApplication
     let frontId = frontApp?.bundleIdentifier
     let frontPid = frontApp?.processIdentifier ?? -1
     let isOtherAppFront = (frontId != nil && frontId != realBundleId && frontId != Bundle.main.bundleIdentifier)
+    let inStartupLock = isInStartupLock(isOtherAppFront: isOtherAppFront)
+    if !isUserInteracting {
+      let desiredLevel: NSWindow.Level = inStartupLock ? .floating : .normal
+      if win.level != desiredLevel {
+        win.level = desiredLevel
+      }
+    }
 
     let needsOrderFix: Bool
     if !win.isVisible {
@@ -1450,6 +1497,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
       isReadySignaled = false
       isBootAnimationMode = false
       isRelaunching = false
+      hasRelaunchedAppActivated = false
       hasSeenRealWindow = false
       missingRealWindowSince = nil
       isRealAppHidden = false

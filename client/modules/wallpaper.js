@@ -2211,42 +2211,99 @@ export function initWallpaper(options = {}) {
     return bubbleObserver;
   }
 
+  const USER_STEP_SELECTOR = '[data-testid="user-input-step"], div.group\\/user-input-step, div[class*="group/user-input-step"]';
+  const pendingDirtyUserSteps = new Set();
+
+  function findBubbleCardTarget(step) {
+    const outerGroup = step.querySelector('.max-w-\\[80\\%\\]');
+    const isIgnoredNode = (el) => {
+      if (!el) return true;
+      if (el.classList && el.classList.contains('user-input-buttons-container')) return true;
+      if (el.closest && (el.closest('[data-testid="user-message-media-scroll"]') || el.closest('.user-input-buttons-container'))) return true;
+      return false;
+    };
+    const pickFirstValid = (selector) => {
+      const list = step.querySelectorAll(selector);
+      for (const el of list) {
+        if (!isIgnoredNode(el)) return el;
+      }
+      return null;
+    };
+
+    const bubbleFrame = pickFirstValid('.agy-user-bubble-frame') ||
+                        pickFirstValid('[data-testid="lifted-context-menu-trigger"]') ||
+                        pickFirstValid('div.relative.p-px.rounded-xl.bg-card-border') ||
+                        pickFirstValid('[data-testid="user-message-bubble"]') ||
+                        pickFirstValid('.bg-card');
+
+    return { outerGroup, card: bubbleFrame || outerGroup || step };
+  }
+
+  function extractUserBubbleText(step) {
+    // 严格只从正文节点读取文本，禁止回退到 step.textContent 误读时间戳与操作栏
+    const isIgnored = (el) => !el || (el.closest && (
+      el.closest('[data-testid="user-message-media-scroll"]') ||
+      el.closest('[data-testid="user-message-actions"]') ||
+      el.closest('.user-input-buttons-container') ||
+      el.closest('.user-bubble-toggle-btn') ||
+      el.closest('.agy-user-collapse-btn')
+    ));
+    const candidates = Array.from(
+      step.querySelectorAll('[data-quotable="true"], .whitespace-pre-wrap, .user-bubble-text')
+    ).filter(el => !isIgnored(el));
+
+    if (candidates.length > 0) {
+      const topLevel = candidates.filter(el => !candidates.some(other => other !== el && other.contains(el)));
+      return topLevel.map(el => el.textContent || '').join('\n').trim();
+    }
+
+    const contentEl = step.querySelector('[data-testid="user-message-content"], .user-bubble-content');
+    if (contentEl && !isIgnored(contentEl)) {
+      return (contentEl.textContent || '').trim();
+    }
+    return '';
+  }
+
   function enhanceSingleBubble(step) {
     if (!step || step.classList.contains('user-input-buttons-container')) return;
 
-    // 优先匹配真正的文本气泡框（不含上方图片/文件附件与下方操作栏，还原原生层级关系）
-    const outerGroup = step.querySelector('.max-w-\\[80\\%\\]');
-    const bubbleFrame = step.querySelector('.agy-user-bubble-frame') ||
-                        step.querySelector('[data-testid="lifted-context-menu-trigger"]') ||
-                        step.querySelector('div.relative.p-px.rounded-xl.bg-card-border') ||
-                        step.querySelector('[data-testid="user-message-bubble"]') ||
-                        step.querySelector('.bg-card');
+    const { outerGroup, card } = findBubbleCardTarget(step);
 
-    const card = bubbleFrame || outerGroup || step;
-
-    // 清理旧版曾挂在外层 max-w-[80%] 容器上的 .user-bubble-card 与折叠按钮，保证图片/文件始终独立在气泡外上方
+    // 清理旧版曾挂在外层 max-w-[80%] 或其他回退容器上的 .user-bubble-card 与折叠按钮，保证图片/文件始终独立在气泡外上方
     if (outerGroup && outerGroup !== card) {
       outerGroup.classList.remove('user-bubble-card');
       outerGroup.removeAttribute('data-user-collapsed');
       outerGroup.removeAttribute('data-has-text');
-      for (const child of Array.from(outerGroup.children)) {
-        if (child.classList && (child.classList.contains('user-bubble-toggle-btn') || child.classList.contains('agy-user-collapse-btn'))) {
-          child.remove();
-        }
-      }
     }
+    step.querySelectorAll('.user-bubble-card').forEach(el => {
+      if (el !== card) {
+        el.classList.remove('user-bubble-card');
+        el.removeAttribute('data-user-collapsed');
+        el.removeAttribute('data-has-text');
+      }
+    });
+    step.querySelectorAll('.user-bubble-toggle-btn, .agy-user-collapse-btn').forEach(b => {
+      if (!card || b.parentElement !== card) b.remove();
+    });
+
     if (card && card !== step && !card.classList.contains('user-bubble-card')) {
       card.classList.add('user-bubble-card');
     }
 
-    const textEl = step.querySelector('[data-quotable="true"]') ||
-                   step.querySelector('.whitespace-pre-wrap') ||
-                   step.querySelector('[data-testid="user-message-content"]') ||
-                   step.querySelector('.user-bubble-text');
+    // 若用户正在内联编辑该条消息，立即解除折叠与收起限制，待退出编辑后重新评估
+    if (step.querySelector('[contenteditable="true"], textarea')) {
+      step.removeAttribute('data-agy-enhanced');
+      step.removeAttribute('data-user-collapsed');
+      step.setAttribute('data-user-collapsible', 'false');
+      if (card) {
+        card.removeAttribute('data-user-collapsed');
+      }
+      step.querySelectorAll('.user-bubble-toggle-btn, .agy-user-collapse-btn').forEach(b => b.remove());
+      return;
+    }
 
     // 纯内存瞬时判定：换行数与字数，0 次读取 scrollHeight 避免强制回流
-    // 注意：严禁回退读取 step.textContent，否则会误读时间戳("15m ago")与操作按钮文本导致无文字被误判为有文字
-    const textContent = (textEl ? textEl.textContent : '').trim();
+    const textContent = extractUserBubbleText(step);
     const lineCount = textContent.split(/\r?\n/).filter(Boolean).length;
     const hasText = textContent.length > 0;
 
@@ -2260,7 +2317,15 @@ export function initWallpaper(options = {}) {
         step.getAttribute('data-has-text') === String(hasText) &&
         step.getAttribute('data-user-collapsible') === String(isLongContent)) {
       const hasBtn = !!(card && card.querySelector('.user-bubble-toggle-btn, .agy-user-collapse-btn'));
-      if (hasBtn === isLongContent) return;
+      if (hasBtn === isLongContent) {
+        if (isLongContent && card) {
+          const collapsedState = step.getAttribute('data-user-collapsed') === 'true';
+          if (card.getAttribute('data-user-collapsed') !== String(collapsedState)) {
+            card.setAttribute('data-user-collapsed', String(collapsedState));
+          }
+        }
+        return;
+      }
     }
 
     step.setAttribute('data-agy-enhanced', 'true');
@@ -2304,27 +2369,47 @@ export function initWallpaper(options = {}) {
   }
 
   function enhanceUserBubbles() {
-    // 视口感知懒加载：只注册微秒级 IntersectionObserver 监听，视口外元素 0 算力消耗
-    const userSteps = document.querySelectorAll(
-      '[data-testid="user-input-step"], div.group\\/user-input-step, div[class*="group/user-input-step"]'
-    );
-    if (!userSteps.length) return;
-    const observer = getBubbleObserver();
-    userSteps.forEach(step => {
-      if (step.classList.contains('user-input-buttons-container')) return;
-      if (step.getAttribute('data-agy-enhanced') === 'true') return;
-      if (step.closest('[data-agy-lazy-page="hidden"]')) return;
-      observer.observe(step);
-    });
+    if (isDestroyed) return;
+    // 视口感知懒加载：未增强节点或文本发生变更的脏节点均交给 IntersectionObserver 评估
+    const userSteps = document.querySelectorAll(USER_STEP_SELECTOR);
+    const hasIO = typeof IntersectionObserver === 'function';
+    const observer = hasIO ? getBubbleObserver() : null;
+    if (userSteps.length) {
+      userSteps.forEach(step => {
+        if (step.classList.contains('user-input-buttons-container')) return;
+        const isDirty = pendingDirtyUserSteps.has(step);
+        if (!isDirty && step.getAttribute('data-agy-enhanced') === 'true') return;
+        if (step.closest && step.closest('[data-agy-lazy-page="hidden"]')) return;
+        pendingDirtyUserSteps.delete(step);
+        if (observer) {
+          observer.observe(step);
+        } else {
+          enhanceSingleBubble(step);
+        }
+      });
+    }
+    pendingDirtyUserSteps.clear();
   }
 
   let bubbleRaf = null;
+  let bubbleRafIsTimer = false;
   function scheduleEnhanceUserBubbles() {
-    if (bubbleRaf) return;
-    bubbleRaf = requestAnimationFrame(() => {
+    if (isDestroyed || bubbleRaf !== null) return;
+    const run = () => {
       bubbleRaf = null;
+      bubbleRafIsTimer = false;
       enhanceUserBubbles();
-    });
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      bubbleRafIsTimer = false;
+      bubbleRaf = requestAnimationFrame(run);
+    } else {
+      bubbleRafIsTimer = true;
+      bubbleRaf = setTimeout(run, 0);
+    }
+  }
+  if (!shouldDeferWallpaperForBoot()) {
+    scheduleEnhanceUserBubbles();
   }
 
   // ========================================================
@@ -2771,6 +2856,24 @@ export function initWallpaper(options = {}) {
     });
     if (isOnlySidebar) return;
 
+    // 忽略仅由折叠胶囊按钮本身引起的 DOM 变更，杜绝自激循环
+    const isOwnCollapseMutation = (m) => {
+      const nodes = [...Array.from(m.addedNodes || []), ...Array.from(m.removedNodes || [])];
+      return nodes.length > 0 && nodes.every(n => n && n.nodeType === 1 && n.classList && (
+        n.classList.contains('agy-user-collapse-btn') || n.classList.contains('user-bubble-toggle-btn')
+      ));
+    };
+    const effectiveMutations = mutations.filter(m => !isOwnCollapseMutation(m));
+    if (!effectiveMutations.length) return;
+
+    for (const m of effectiveMutations) {
+      const targetEl = m.target && m.target.nodeType === 1 ? m.target : m.target?.parentElement;
+      const dirtyStep = targetEl && targetEl.closest ? targetEl.closest(USER_STEP_SELECTOR) : null;
+      if (dirtyStep && !dirtyStep.classList.contains('user-input-buttons-container')) {
+        pendingDirtyUserSteps.add(dirtyStep);
+      }
+    }
+
     if (observerDebounceTimer) return;
     observerDebounceTimer = setTimeout(() => {
       observerDebounceTimer = null;
@@ -2995,6 +3098,16 @@ export function initWallpaper(options = {}) {
         try { window.__agyNavReserveController.destroy(); } catch (e) {}
         window.__agyNavReserveController = null;
       }
+      if (bubbleRaf !== null) {
+        if (bubbleRafIsTimer) {
+          clearTimeout(bubbleRaf);
+        } else if (typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(bubbleRaf);
+        }
+        bubbleRaf = null;
+        bubbleRafIsTimer = false;
+      }
+      pendingDirtyUserSteps.clear();
       if (bootFallbackTimer) {
         clearTimeout(bootFallbackTimer);
         bootFallbackTimer = null;

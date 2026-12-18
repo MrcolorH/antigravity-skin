@@ -1632,8 +1632,8 @@
         [data-testid="user-input-step"] .agy-user-bubble-frame,
         [class*="user-input-step"] .agy-user-bubble-frame,
         .user-bubble-card:not([class*="max-w-"][class*="80%"]),
-        [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
-        [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"] {
+        [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)),
+        [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)) {
           display: inline-flex !important;
           flex-direction: column !important;
           position: relative !important;
@@ -1653,7 +1653,7 @@
           box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05) !important;
 
           transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
-          overflow: visible !important;
+          overflow: hidden !important;
         }
 
         /* 深色模式适配 (Dark Mode) */
@@ -1662,8 +1662,8 @@
           [data-testid="user-input-step"] .agy-user-bubble-frame,
           [class*="user-input-step"] .agy-user-bubble-frame,
           .user-bubble-card:not([class*="max-w-"][class*="80%"]),
-          [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
-          [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"] {
+          [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)),
+          [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)) {
             background: linear-gradient(135deg, rgba(28, 34, 52, 0.68) 0%, rgba(18, 24, 38, 0.56) 100%) !important;
             backdrop-filter: blur(16px) saturate(160%) !important;
             -webkit-backdrop-filter: blur(16px) saturate(160%) !important;
@@ -1679,10 +1679,10 @@
         .theme-dark [class*="user-input-step"] .agy-user-bubble-frame,
         .dark .user-bubble-card:not([class*="max-w-"][class*="80%"]),
         .theme-dark .user-bubble-card:not([class*="max-w-"][class*="80%"]),
-        .dark [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
-        .theme-dark [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
-        .dark [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"],
-        .theme-dark [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"] {
+        .dark [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)),
+        .theme-dark [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)),
+        .dark [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)),
+        .theme-dark [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)) {
           background: linear-gradient(135deg, rgba(28, 34, 52, 0.68) 0%, rgba(18, 24, 38, 0.56) 100%) !important;
           backdrop-filter: blur(16px) saturate(160%) !important;
           -webkit-backdrop-filter: blur(16px) saturate(160%) !important;
@@ -1691,28 +1691,45 @@
         }
 
         /* 文本气泡内层重置为通透无边框且取消多余背景（不再抹除 .agy-user-bubble-frame 本身） */
-        [data-testid="user-input-step"] [data-testid="user-message-bubble"],
-        [class*="user-input-step"] [data-testid="user-message-bubble"],
-        [data-testid="user-input-step"] .agy-user-bubble,
+        [data-testid="user-input-step"] .agy-user-bubble-frame [data-testid="lifted-context-menu-trigger"],
+        [class*="user-input-step"] .agy-user-bubble-frame [data-testid="lifted-context-menu-trigger"],
+        [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"]:has(.agy-user-bubble-frame),
+        [class*="user-input-step"] [data-testid="lifted-context-menu-trigger"]:has(.agy-user-bubble-frame),
+        [data-testid="user-input-step"] [data-testid="user-message-bubble"]:not(.user-bubble-card),
+        [class*="user-input-step"] [data-testid="user-message-bubble"]:not(.user-bubble-card),
+        [data-testid="user-input-step"] .agy-user-bubble:not(.user-bubble-card),
         [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"] > .bg-card,
         [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"] > .bg-card,
         [class*="user-input-step"] div.relative.p-px.rounded-xl.bg-card-border > .bg-card,
         [data-testid="user-input-step"] div.relative.p-px.rounded-xl.bg-card-border > .bg-card,
         [class*="user-input-step"] div[class*="bg-card-border"] > .bg-card,
         [data-testid="user-input-step"] div[class*="bg-card-border"] > .bg-card,
-        [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"] > div:not(.user-input-buttons-container):not(.user-bubble-toggle-btn) {
+        [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"] > div:not(.user-input-buttons-container):not(.user-bubble-toggle-btn):not(.agy-user-bubble-frame) {
           background: transparent !important;
           background-color: transparent !important;
           border: none !important;
+          border-radius: 0 !important;
           box-shadow: none !important;
           backdrop-filter: none !important;
           -webkit-backdrop-filter: none !important;
           padding: 0 !important;
           margin: 0 !important;
+          min-width: 0 !important;
+          min-height: 0 !important;
           width: auto !important;
           max-width: 100% !important;
           overflow: visible !important;
           position: static !important;
+        }
+
+        /* 未折叠/未增强态安全防线：清除宿主原生 max-h-*，避免外框高度受限导致文字溢出底边 */
+        [data-testid="user-input-step"]:not([data-user-collapsed="true"]):not([data-user-collapsed="false"]) .agy-user-bubble-frame,
+        [class*="user-input-step"]:not([data-user-collapsed="true"]):not([data-user-collapsed="false"]) .agy-user-bubble-frame,
+        [data-testid="user-input-step"]:not([data-user-collapsed="true"]):not([data-user-collapsed="false"]) [data-testid="lifted-context-menu-trigger"],
+        [class*="user-input-step"]:not([data-user-collapsed="true"]):not([data-user-collapsed="false"]) [data-testid="lifted-context-menu-trigger"],
+        [data-testid="user-input-step"]:not([data-user-collapsed="true"]) [class*="max-h-"]:not(.user-bubble-card):not(.agy-user-bubble-frame):not([data-testid="lifted-context-menu-trigger"]):not(img),
+        [class*="user-input-step"]:not([data-user-collapsed="true"]) [class*="max-h-"]:not(.user-bubble-card):not(.agy-user-bubble-frame):not([data-testid="lifted-context-menu-trigger"]):not(img) {
+          max-height: none !important;
         }
 
         /* 顶部媒体/附件栏：与原版一致，独立于气泡上方且靠右对齐，图片与文件芯片均清晰浮现 */
@@ -1785,7 +1802,10 @@
         [class*="user-input-step"] .flex-1 {
           display: flex !important;
           flex-direction: column !important;
+          font-size: 14px !important;
+          line-height: 1.55 !important;
           width: auto !important;
+          min-width: 0 !important;
           max-width: 100% !important;
           box-sizing: border-box !important;
           padding-right: 0 !important;
@@ -1880,6 +1900,9 @@
         [data-user-collapsed="true"] [data-quotable="true"],
         [data-user-collapsed="true"] [class*="whitespace-pre-wrap"],
         [data-user-collapsed="true"] [data-testid="user-message-content"] .whitespace-pre-wrap,
+        [data-testid="user-input-step"][data-user-collapsed="true"] [data-quotable="true"],
+        [data-testid="user-input-step"][data-user-collapsed="true"] [class*="whitespace-pre-wrap"],
+        [data-testid="user-input-step"][data-user-collapsed="true"] [data-testid="user-message-content"] .whitespace-pre-wrap,
         [class*="user-input-step"][data-user-collapsed="true"] [data-quotable="true"],
         [class*="user-input-step"][data-user-collapsed="true"] [class*="whitespace-pre-wrap"],
         [class*="user-input-step"][data-user-collapsed="true"] [data-testid="user-message-content"] .whitespace-pre-wrap,
@@ -1888,17 +1911,34 @@
           display: -webkit-box !important;
           -webkit-line-clamp: 2 !important;
           -webkit-box-orient: vertical !important;
+          flex-shrink: 0 !important;
           overflow: hidden !important;
           text-overflow: ellipsis !important;
           word-break: break-word !important;
-          max-height: calc(1.65em * 2 + 4px) !important;
+          max-height: calc(1.55em * 2 + 2px) !important;
         }
 
-        /* 收起态时容器高度紧凑，防止留下多余空白 */
-        [class*="user-input-step"][data-user-collapsed="true"] [class*="max-h-"],
+        /* 收起态时容器高度紧凑并严密封锁溢出，防止多段落或长内容外露 */
+        [data-testid="user-input-step"][data-user-collapsed="true"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
+        [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border[data-user-collapsed="true"],
+        [class*="user-input-step"][data-user-collapsed="true"] .agy-user-bubble-frame,
+        .user-bubble-card[data-user-collapsed="true"] {
+          max-height: none !important;
+          overflow: hidden !important;
+        }
+
+        [data-testid="user-input-step"][data-user-collapsed="true"] [class*="max-h-"]:not(.user-bubble-card):not(.agy-user-bubble-frame):not(img),
+        [class*="user-input-step"][data-user-collapsed="true"] [class*="max-h-"]:not(.user-bubble-card):not(.agy-user-bubble-frame):not(img),
+        [data-testid="user-input-step"][data-user-collapsed="true"] [data-testid="user-message-bubble"],
         [class*="user-input-step"][data-user-collapsed="true"] [data-testid="user-message-bubble"],
-        [class*="user-input-step"][data-user-collapsed="true"] [data-testid="user-message-content"] {
-          max-height: calc(1.65em * 2 + 10px) !important;
+        [data-testid="user-input-step"][data-user-collapsed="true"] [data-testid="user-message-content"],
+        [class*="user-input-step"][data-user-collapsed="true"] [data-testid="user-message-content"],
+        [data-testid="user-input-step"][data-user-collapsed="true"] [data-testid="lifted-context-menu-trigger"] > div:not(.user-input-buttons-container):not(.user-bubble-toggle-btn):not(.agy-user-bubble-frame),
+        [data-testid="user-input-step"][data-user-collapsed="true"] div.relative.p-px.rounded-xl.bg-card-border > .bg-card,
+        .user-bubble-card[data-user-collapsed="true"] [data-testid="user-message-bubble"],
+        .user-bubble-card[data-user-collapsed="true"] [data-testid="user-message-content"] {
+          display: block !important;
+          max-height: calc(1.55em * 2 + 2px) !important;
           overflow: hidden !important;
         }
 
@@ -1918,6 +1958,9 @@
         [data-user-collapsed="false"] [data-quotable="true"],
         [data-user-collapsed="false"] [class*="whitespace-pre-wrap"],
         [data-user-collapsed="false"] [data-testid="user-message-content"] .whitespace-pre-wrap,
+        [data-testid="user-input-step"][data-user-collapsed="false"] [data-quotable="true"],
+        [data-testid="user-input-step"][data-user-collapsed="false"] [class*="whitespace-pre-wrap"],
+        [data-testid="user-input-step"][data-user-collapsed="false"] [data-testid="user-message-content"] .whitespace-pre-wrap,
         [class*="user-input-step"][data-user-collapsed="false"] [data-quotable="true"],
         [class*="user-input-step"][data-user-collapsed="false"] [class*="whitespace-pre-wrap"],
         [class*="user-input-step"][data-user-collapsed="false"] [data-testid="user-message-content"] .whitespace-pre-wrap,
@@ -1931,27 +1974,42 @@
         }
 
         /* 展开态视窗防遮挡：最大高度严格限制为窗口一半 (50vh)，内容放不下由气泡卡片自包含滚动 */
+        [data-testid="user-input-step"][data-user-collapsed="false"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
+        [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border[data-user-collapsed="false"],
+        [class*="user-input-step"][data-user-collapsed="false"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
+        [data-testid="user-input-step"][data-user-collapsed="false"] .agy-user-bubble-frame,
+        [data-testid="user-input-step"] .agy-user-bubble-frame[data-user-collapsed="false"],
+        [class*="user-input-step"][data-user-collapsed="false"] .agy-user-bubble-frame,
         .user-bubble-card[data-user-collapsed="false"],
         [data-user-collapsed="false"] .user-bubble-card,
-        [class*="user-input-step"][data-user-collapsed="false"] div[class*="max-w-"][class*="80%"],
-        [class*="user-input-step"][data-user-collapsed="false"] [data-testid="lifted-context-menu-trigger"],
-        [data-user-collapsed="false"] [data-testid="lifted-context-menu-trigger"],
+        [data-testid="user-input-step"][data-user-collapsed="false"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)),
+        [class*="user-input-step"][data-user-collapsed="false"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)),
+        [data-user-collapsed="false"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)),
         [class*="user-input-step"][data-user-collapsed="false"] div.relative.p-px.rounded-xl.bg-card-border:not([class*="user-input-step"] div[class*="max-w-"][class*="80%"] div) {
           max-height: 50vh !important;
           overflow-y: auto !important;
+          overflow-x: hidden !important;
           overscroll-behavior: contain !important;
-          scrollbar-width: thin !important;
         }
 
-        /* 气泡内部子元素不限制高度且不生成滚动条，杜绝内层嵌套滚动条与重叠 */
+        /* 气泡内部子元素及外层 max-w-[80%] 容器不限制高度且不生成嵌套滚动条 */
+        [data-testid="user-input-step"][data-user-collapsed="false"] div[class*="max-w-"][class*="80%"]:not(.user-bubble-card),
+        [class*="user-input-step"][data-user-collapsed="false"] div[class*="max-w-"][class*="80%"]:not(.user-bubble-card),
+        [data-testid="user-input-step"][data-user-collapsed="false"] .agy-user-bubble-frame [data-testid="lifted-context-menu-trigger"]:not(.user-bubble-card),
+        [data-testid="user-input-step"][data-user-collapsed="false"] [data-testid="lifted-context-menu-trigger"]:has(.agy-user-bubble-frame),
+        [data-testid="user-input-step"][data-user-collapsed="false"] .flex-1,
         [class*="user-input-step"][data-user-collapsed="false"] .flex-1,
-        [class*="user-input-step"][data-user-collapsed="false"] [class*="max-h-"],
+        [data-testid="user-input-step"][data-user-collapsed="false"] [class*="max-h-"]:not(.user-bubble-card):not(.agy-user-bubble-frame):not(img),
+        [class*="user-input-step"][data-user-collapsed="false"] [class*="max-h-"]:not(.user-bubble-card):not(.agy-user-bubble-frame):not(img),
+        [data-testid="user-input-step"][data-user-collapsed="false"] [data-testid="user-message-bubble"],
         [class*="user-input-step"][data-user-collapsed="false"] [data-testid="user-message-bubble"],
+        [data-testid="user-input-step"][data-user-collapsed="false"] [data-testid="user-message-content"],
         [class*="user-input-step"][data-user-collapsed="false"] [data-testid="user-message-content"],
         [data-user-collapsed="false"] .user-bubble-content,
         [data-user-collapsed="false"] [data-testid="user-message-content"],
         [data-user-collapsed="false"] [data-testid="user-message-bubble"],
         [data-user-collapsed="false"] .flex-1 {
+          flex-shrink: 0 !important;
           max-height: none !important;
           overflow: visible !important;
           overflow-y: visible !important;
@@ -1961,16 +2019,29 @@
         /* 展开态气泡卡片珠光微光半透明滚动条 (浅色模式) */
         .user-bubble-card[data-user-collapsed="false"]::-webkit-scrollbar,
         [data-user-collapsed="false"] .user-bubble-card::-webkit-scrollbar,
-        [class*="user-input-step"][data-user-collapsed="false"] div[class*="max-w-"][class*="80%"]::-webkit-scrollbar,
-        [class*="user-input-step"][data-user-collapsed="false"] [data-testid="lifted-context-menu-trigger"]::-webkit-scrollbar {
+        [data-testid="user-input-step"][data-user-collapsed="false"] .agy-user-bubble-frame::-webkit-scrollbar,
+        [class*="user-input-step"][data-user-collapsed="false"] .agy-user-bubble-frame::-webkit-scrollbar,
+        [data-testid="user-input-step"][data-user-collapsed="false"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame))::-webkit-scrollbar,
+        [class*="user-input-step"][data-user-collapsed="false"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame))::-webkit-scrollbar {
           display: block !important;
           width: 5px !important;
         }
 
+        .user-bubble-card[data-user-collapsed="false"]::-webkit-scrollbar-track,
+        [data-user-collapsed="false"] .user-bubble-card::-webkit-scrollbar-track,
+        [data-testid="user-input-step"][data-user-collapsed="false"] .agy-user-bubble-frame::-webkit-scrollbar-track,
+        [class*="user-input-step"][data-user-collapsed="false"] .agy-user-bubble-frame::-webkit-scrollbar-track,
+        [data-testid="user-input-step"][data-user-collapsed="false"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame))::-webkit-scrollbar-track,
+        [class*="user-input-step"][data-user-collapsed="false"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame))::-webkit-scrollbar-track {
+          background: transparent !important;
+        }
+
         .user-bubble-card[data-user-collapsed="false"]::-webkit-scrollbar-thumb,
         [data-user-collapsed="false"] .user-bubble-card::-webkit-scrollbar-thumb,
-        [class*="user-input-step"][data-user-collapsed="false"] div[class*="max-w-"][class*="80%"]::-webkit-scrollbar-thumb,
-        [class*="user-input-step"][data-user-collapsed="false"] [data-testid="lifted-context-menu-trigger"]::-webkit-scrollbar-thumb {
+        [data-testid="user-input-step"][data-user-collapsed="false"] .agy-user-bubble-frame::-webkit-scrollbar-thumb,
+        [class*="user-input-step"][data-user-collapsed="false"] .agy-user-bubble-frame::-webkit-scrollbar-thumb,
+        [data-testid="user-input-step"][data-user-collapsed="false"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame))::-webkit-scrollbar-thumb,
+        [class*="user-input-step"][data-user-collapsed="false"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame))::-webkit-scrollbar-thumb {
           background: rgba(99, 102, 241, 0.35) !important;
           border-radius: 9999px !important;
           transition: background 0.2s ease !important;
@@ -1978,8 +2049,10 @@
 
         .user-bubble-card[data-user-collapsed="false"]::-webkit-scrollbar-thumb:hover,
         [data-user-collapsed="false"] .user-bubble-card::-webkit-scrollbar-thumb:hover,
-        [class*="user-input-step"][data-user-collapsed="false"] div[class*="max-w-"][class*="80%"]::-webkit-scrollbar-thumb:hover,
-        [class*="user-input-step"][data-user-collapsed="false"] [data-testid="lifted-context-menu-trigger"]::-webkit-scrollbar-thumb:hover {
+        [data-testid="user-input-step"][data-user-collapsed="false"] .agy-user-bubble-frame::-webkit-scrollbar-thumb:hover,
+        [class*="user-input-step"][data-user-collapsed="false"] .agy-user-bubble-frame::-webkit-scrollbar-thumb:hover,
+        [data-testid="user-input-step"][data-user-collapsed="false"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame))::-webkit-scrollbar-thumb:hover,
+        [class*="user-input-step"][data-user-collapsed="false"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame))::-webkit-scrollbar-thumb:hover {
           background: rgba(99, 102, 241, 0.55) !important;
         }
 
@@ -1987,22 +2060,29 @@
         .dark .user-bubble-card[data-user-collapsed="false"]::-webkit-scrollbar-thumb,
         .theme-dark .user-bubble-card[data-user-collapsed="false"]::-webkit-scrollbar-thumb,
         html.agy-native-dark .user-bubble-card[data-user-collapsed="false"]::-webkit-scrollbar-thumb,
-        .dark [class*="user-input-step"][data-user-collapsed="false"] div[class*="max-w-"][class*="80%"]::-webkit-scrollbar-thumb,
-        .theme-dark [class*="user-input-step"][data-user-collapsed="false"] div[class*="max-w-"][class*="80%"]::-webkit-scrollbar-thumb,
-        .dark [class*="user-input-step"][data-user-collapsed="false"] [data-testid="lifted-context-menu-trigger"]::-webkit-scrollbar-thumb,
-        .theme-dark [class*="user-input-step"][data-user-collapsed="false"] [data-testid="lifted-context-menu-trigger"]::-webkit-scrollbar-thumb {
+        html.agy-native-dark [data-testid="user-input-step"][data-user-collapsed="false"] .agy-user-bubble-frame::-webkit-scrollbar-thumb,
+        .dark [data-testid="user-input-step"][data-user-collapsed="false"] .agy-user-bubble-frame::-webkit-scrollbar-thumb,
+        .theme-dark [data-testid="user-input-step"][data-user-collapsed="false"] .agy-user-bubble-frame::-webkit-scrollbar-thumb,
+        .dark [class*="user-input-step"][data-user-collapsed="false"] .agy-user-bubble-frame::-webkit-scrollbar-thumb,
+        .theme-dark [class*="user-input-step"][data-user-collapsed="false"] .agy-user-bubble-frame::-webkit-scrollbar-thumb,
+        .dark [data-testid="user-input-step"][data-user-collapsed="false"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame))::-webkit-scrollbar-thumb,
+        .theme-dark [data-testid="user-input-step"][data-user-collapsed="false"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame))::-webkit-scrollbar-thumb {
           background: rgba(165, 180, 252, 0.35) !important;
         }
 
         .dark .user-bubble-card[data-user-collapsed="false"]::-webkit-scrollbar-thumb:hover,
         .theme-dark .user-bubble-card[data-user-collapsed="false"]::-webkit-scrollbar-thumb:hover,
-        html.agy-native-dark .user-bubble-card[data-user-collapsed="false"]::-webkit-scrollbar-thumb:hover {
+        html.agy-native-dark .user-bubble-card[data-user-collapsed="false"]::-webkit-scrollbar-thumb:hover,
+        html.agy-native-dark [data-testid="user-input-step"][data-user-collapsed="false"] .agy-user-bubble-frame::-webkit-scrollbar-thumb:hover,
+        .dark [data-testid="user-input-step"][data-user-collapsed="false"] .agy-user-bubble-frame::-webkit-scrollbar-thumb:hover,
+        .theme-dark [data-testid="user-input-step"][data-user-collapsed="false"] .agy-user-bubble-frame::-webkit-scrollbar-thumb:hover {
           background: rgba(165, 180, 252, 0.55) !important;
         }
 
         /* 气泡内部所有子元素彻底消除滚动条，杜绝内层滚动条与卡片滚动条并排重叠 */
         .user-bubble-card[data-user-collapsed="false"] *::-webkit-scrollbar,
-        [class*="user-input-step"][data-user-collapsed="false"] *:not(.user-bubble-card):not([class*="max-w-"][class*="80%"]):not([data-testid="lifted-context-menu-trigger"])::-webkit-scrollbar {
+        [data-testid="user-input-step"][data-user-collapsed="false"] *:not(.user-bubble-card):not(.agy-user-bubble-frame):not([data-testid="lifted-context-menu-trigger"])::-webkit-scrollbar,
+        [class*="user-input-step"][data-user-collapsed="false"] *:not(.user-bubble-card):not(.agy-user-bubble-frame):not([data-testid="lifted-context-menu-trigger"])::-webkit-scrollbar {
           display: none !important;
           width: 0 !important;
           height: 0 !important;
@@ -5484,14 +5564,14 @@ html.agy-native-dark div[class*="rounded-2xl"]:not([role="dialog"]):not([role="d
 [data-testid="user-input-step"] .agy-user-bubble-frame,
 [class*="user-input-step"] .agy-user-bubble-frame,
 .user-bubble-card:not([class*="max-w-"][class*="80%"]),
-[data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
-[class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"],
+[data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)),
+[class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)),
 html.agy-native-light [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
 html.agy-native-light [data-testid="user-input-step"] .agy-user-bubble-frame,
 html.agy-native-light [class*="user-input-step"] .agy-user-bubble-frame,
 html.agy-native-light .user-bubble-card:not([class*="max-w-"][class*="80%"]),
-html.agy-native-light [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
-html.agy-native-light [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"] {
+html.agy-native-light [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)),
+html.agy-native-light [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)) {
   background: rgba(255, 255, 255, 0.68) !important;
   backdrop-filter: blur(14px) saturate(145%) !important;
   -webkit-backdrop-filter: blur(14px) saturate(145%) !important;
@@ -5506,8 +5586,8 @@ html.agy-native-dark [data-testid="user-input-step"] div.agy-user-bubble-frame.r
 html.agy-native-dark [data-testid="user-input-step"] .agy-user-bubble-frame,
 html.agy-native-dark [class*="user-input-step"] .agy-user-bubble-frame,
 html.agy-native-dark .user-bubble-card:not([class*="max-w-"][class*="80%"]),
-html.agy-native-dark [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
-html.agy-native-dark [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"],
+html.agy-native-dark [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)),
+html.agy-native-dark [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)),
 .dark [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
 .theme-dark [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
 .dark [data-testid="user-input-step"] .agy-user-bubble-frame,
@@ -5523,6 +5603,24 @@ html.agy-native-dark [class*="group/user-input-step"] [data-testid="lifted-conte
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.24) !important;
   border-radius: 14px !important;
   padding: 8px 12px !important;
+}
+
+/* 内外嵌套的触发容器保持无边框无内边距，杜绝双层叠加 */
+[data-testid="user-input-step"] .agy-user-bubble-frame [data-testid="lifted-context-menu-trigger"],
+[class*="user-input-step"] .agy-user-bubble-frame [data-testid="lifted-context-menu-trigger"],
+[data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"]:has(.agy-user-bubble-frame),
+[class*="user-input-step"] [data-testid="lifted-context-menu-trigger"]:has(.agy-user-bubble-frame),
+html.agy-native-light [data-testid="user-input-step"] .agy-user-bubble-frame [data-testid="lifted-context-menu-trigger"],
+html.agy-native-dark [data-testid="user-input-step"] .agy-user-bubble-frame [data-testid="lifted-context-menu-trigger"],
+.dark [data-testid="user-input-step"] .agy-user-bubble-frame [data-testid="lifted-context-menu-trigger"],
+.theme-dark [data-testid="user-input-step"] .agy-user-bubble-frame [data-testid="lifted-context-menu-trigger"] {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
 }
 
 /* ==========================================================================
@@ -6081,15 +6179,15 @@ html.agy-chat-native [class*="group/user-input-step"],
 html.agy-chat-native [class*="user-input-step"] {
   padding-top: 16px !important;
 }
-html.agy-chat-native .user-bubble-card,
+html.agy-chat-native .user-bubble-card[class*="max-w-"][class*="80%"],
 html.agy-chat-native [data-testid="user-input-step"] div[class*="max-w-"][class*="80%"],
 html.agy-chat-native [class*="user-input-step"] div[class*="max-w-"][class*="80%"],
-html.agy-chat-native.agy-native-light .user-bubble-card,
+html.agy-chat-native.agy-native-light .user-bubble-card[class*="max-w-"][class*="80%"],
 html.agy-chat-native.agy-native-light [data-testid="user-input-step"] div[class*="max-w-"][class*="80%"],
-html.agy-chat-native.agy-native-dark .user-bubble-card,
+html.agy-chat-native.agy-native-dark .user-bubble-card[class*="max-w-"][class*="80%"],
 html.agy-chat-native.agy-native-dark [data-testid="user-input-step"] div[class*="max-w-"][class*="80%"],
-html.agy-chat-native .dark .user-bubble-card,
-html.agy-chat-native .theme-dark .user-bubble-card,
+html.agy-chat-native .dark .user-bubble-card[class*="max-w-"][class*="80%"],
+html.agy-chat-native .theme-dark .user-bubble-card[class*="max-w-"][class*="80%"],
 html.agy-chat-native .dark [data-testid="user-input-step"] div[class*="max-w-"][class*="80%"],
 html.agy-chat-native .theme-dark [data-testid="user-input-step"] div[class*="max-w-"][class*="80%"] {
   background: transparent !important;
@@ -6103,8 +6201,8 @@ html.agy-chat-native .theme-dark [data-testid="user-input-step"] div[class*="max
   min-width: 0 !important;
   min-height: 0 !important;
 }
-html.agy-chat-native [data-testid="user-input-step"] [data-testid="user-message-bubble"],
-html.agy-chat-native [data-testid="user-input-step"] .agy-user-bubble {
+html.agy-chat-native [data-testid="user-input-step"] [data-testid="user-message-bubble"]:not(.user-bubble-card),
+html.agy-chat-native [data-testid="user-input-step"] .agy-user-bubble:not(.user-bubble-card) {
   background: transparent !important;
   background-color: transparent !important;
   border: none !important;
@@ -6120,11 +6218,13 @@ html.agy-chat-native [data-testid="user-input-step"] [data-testid="user-message-
 html.agy-chat-native [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
 html.agy-chat-native [data-testid="user-input-step"] .agy-user-bubble-frame,
 html.agy-chat-native [class*="user-input-step"] .agy-user-bubble-frame,
-html.agy-chat-native [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
-html.agy-chat-native [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"],
+html.agy-chat-native .user-bubble-card:not([class*="max-w-"][class*="80%"]),
+html.agy-chat-native [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)),
+html.agy-chat-native [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)),
 html.agy-chat-native.agy-native-light [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
 html.agy-chat-native.agy-native-light [data-testid="user-input-step"] .agy-user-bubble-frame,
-html.agy-chat-native.agy-native-light [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"] {
+html.agy-chat-native.agy-native-light .user-bubble-card:not([class*="max-w-"][class*="80%"]),
+html.agy-chat-native.agy-native-light [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)) {
   background: rgba(255, 255, 255, 0.70) !important;
   backdrop-filter: blur(14px) saturate(145%) brightness(1.1) !important;
   -webkit-backdrop-filter: blur(14px) saturate(145%) brightness(1.1) !important;
@@ -6135,25 +6235,30 @@ html.agy-chat-native.agy-native-light [data-testid="user-input-step"] [data-test
   width: auto !important;
   max-width: 100% !important;
 }
-html.agy-chat-native [data-testid="user-input-step"] .agy-user-bubble-frame [data-testid="lifted-context-menu-trigger"] {
+html.agy-chat-native [data-testid="user-input-step"] .agy-user-bubble-frame [data-testid="lifted-context-menu-trigger"],
+html.agy-chat-native [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"]:has(.agy-user-bubble-frame) {
   background: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   border: none !important;
+  border-radius: 0 !important;
   box-shadow: none !important;
   padding: 0 !important;
 }
 html.agy-chat-native.agy-native-dark [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
 html.agy-chat-native.agy-native-dark [data-testid="user-input-step"] .agy-user-bubble-frame,
 html.agy-chat-native.agy-native-dark [class*="user-input-step"] .agy-user-bubble-frame,
-html.agy-chat-native.agy-native-dark [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
-html.agy-chat-native.agy-native-dark [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"],
+html.agy-chat-native.agy-native-dark .user-bubble-card:not([class*="max-w-"][class*="80%"]),
+html.agy-chat-native.agy-native-dark [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)),
+html.agy-chat-native.agy-native-dark [class*="group/user-input-step"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)),
 html.agy-chat-native .dark [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
 html.agy-chat-native .theme-dark [data-testid="user-input-step"] div.agy-user-bubble-frame.relative.p-px.rounded-xl.bg-card-border,
 html.agy-chat-native .dark [data-testid="user-input-step"] .agy-user-bubble-frame,
 html.agy-chat-native .theme-dark [data-testid="user-input-step"] .agy-user-bubble-frame,
-html.agy-chat-native .dark [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"],
-html.agy-chat-native .theme-dark [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"] {
+html.agy-chat-native .dark .user-bubble-card:not([class*="max-w-"][class*="80%"]),
+html.agy-chat-native .theme-dark .user-bubble-card:not([class*="max-w-"][class*="80%"]),
+html.agy-chat-native .dark [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)),
+html.agy-chat-native .theme-dark [data-testid="user-input-step"] [data-testid="lifted-context-menu-trigger"]:not(.agy-user-bubble-frame *):not(:has(.agy-user-bubble-frame)) {
   background: rgba(16, 21, 34, 0.62) !important;
   backdrop-filter: blur(14px) saturate(135%) !important;
   -webkit-backdrop-filter: blur(14px) saturate(135%) !important;

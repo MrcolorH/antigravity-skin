@@ -281,6 +281,11 @@ const engineTemplate = `(() => {
       return true;
     }
 
+    // 弹出菜单/下拉列表/悬浮层永不跳过
+    if (element.closest('[role="menu"], [role="menuitem"], [role="listbox"], .agy-overlay')) {
+      return false;
+    }
+
     // 跳过会话历史中非操作按钮的文本
     const historyItem = element.closest('.past-conversations, .conversation-list, .history-list, .conversations-list, [data-testid="history-list"], [data-testid="past-conversations"], .conversation-item, .convo-item, .history-item');
     if (historyItem) {
@@ -338,6 +343,10 @@ const engineTemplate = `(() => {
       '.context-view',
       '.monaco-select-box',
       '.monaco-menu',
+      '[role="menu"]',
+      '[role="listbox"]',
+      '[data-radix-popper-content-wrapper]',
+      '.agy-overlay',
       '.quick-input-widget',
       '.notification-toast',
       '.notifications-toasts',
@@ -531,9 +540,9 @@ const engineTemplate = `(() => {
     if (Date.now() < urgentTranslationUntil) return true;
     const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
     if (!el) return false;
-    return !!el.closest?.(
-      '.settings-modal-backdrop, .settings-modal-container, [role="dialog"], .monaco-dialog-box, .dialog-box, .monaco-menu, .context-view, .quick-input-widget, [class*="modal"], [class*="settings"], .monaco-hover'
-    );
+    return !!(el.closest?.(
+      '.settings-modal-backdrop, .settings-modal-container, [role="dialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper], .agy-overlay, .monaco-dialog-box, .dialog-box, .monaco-menu, .context-view, .quick-input-widget, [class*="modal"], [class*="settings"], .monaco-hover'
+    ) || el.querySelector?.('[role="menu"], [role="dialog"], [role="listbox"]'));
   }
 
   function flushPendingTranslations() {
@@ -648,7 +657,7 @@ const engineTemplate = `(() => {
       }
     });
 
-    const targetRoot = document.body || document.documentElement || document;
+    const targetRoot = document.documentElement || document.body || document;
     i18nObserver.observe(targetRoot, {
       childList: true,
       subtree: true,
@@ -657,6 +666,29 @@ const engineTemplate = `(() => {
       attributeFilter: ['aria-label', 'title', 'placeholder', 'alt', 'data-testid']
     });
     window.__agyI18nObserver = i18nObserver;
+
+    if (!window.__agyContextMenuI18nBound && typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      window.__agyContextMenuI18nBound = true;
+      const scanOpenPopups = () => {
+        if (window.__agyCurrentLang === 'en') return;
+        document.querySelectorAll('[role="menu"], [role="listbox"], [data-radix-popper-content-wrapper], .agy-overlay').forEach((el) => {
+          translateNode(el);
+        });
+      };
+      const triggerMenuScan = () => {
+        if (window.__agyCurrentLang === 'en') return;
+        triggerUrgentTranslationMode(1500);
+        scheduleNextSlice(scanOpenPopups);
+        setTimeout(scanOpenPopups, 45);
+        setTimeout(scanOpenPopups, 150);
+      };
+      document.addEventListener('contextmenu', triggerMenuScan, true);
+      document.addEventListener('pointerdown', (ev) => {
+        if (ev && (ev.button === 2 || ev.target?.closest?.('[aria-haspopup="menu"]'))) {
+          triggerMenuScan();
+        }
+      }, true);
+    }
   }
 
   function runDeferredBootTranslation() {
