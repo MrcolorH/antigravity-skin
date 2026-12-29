@@ -42,14 +42,14 @@ test('1.2 客户端 index.js 对接并透传 wallpaperInteraction', () => {
   assert.ok(indexCode.includes('updateInteraction'), 'client/index.js 必须支持 updateInteraction 热更新桥接');
 });
 
-test('1.3 独立设置弹窗 media-display-modal.js 完备性', () => {
-  const modalPath = path.resolve('client/modules/media-display-modal.js');
-  const modalCode = fs.readFileSync(modalPath, 'utf8');
-  assert.ok(modalCode.includes('agy-w-interact-enabled'), '设置弹窗中必须包含启用开关');
-  assert.ok(modalCode.includes('agy-w-interact-key'), '设置弹窗中必须包含修饰键下拉框');
-  assert.ok(modalCode.includes('agy-w-interact-wheel'), '设置弹窗中必须包含滚轮开关');
-  assert.ok(modalCode.includes('agy-w-interact-hud'), '设置弹窗中必须包含 HUD 开关');
-  assert.ok(modalCode.includes('updateInteraction'), '设置弹窗保存时必须调用 updateInteraction');
+test('1.3 Sidecar 侧边栏设置面板交互控件完备性', () => {
+  const htmlCode = fs.readFileSync(path.resolve('sidecars/panel/index.html'), 'utf8');
+  const appCode = fs.readFileSync(path.resolve('sidecars/panel/app.js'), 'utf8');
+  assert.ok(htmlCode.includes('id="cfg-dw-interaction"'), '侧边栏面板中必须包含按键穿透启用开关');
+  assert.ok(htmlCode.includes('id="cfg-dw-modifierKey"'), '侧边栏面板中必须包含修饰键下拉框');
+  assert.ok(htmlCode.includes('id="cfg-dw-enableWheel"'), '侧边栏面板中必须包含滚轮穿透开关');
+  assert.ok(htmlCode.includes('id="cfg-dw-showHud"'), '侧边栏面板中必须包含 HUD 开关');
+  assert.ok(appCode.includes('wallpaperInteraction') && appCode.includes('cfg-dw-modifierKey'), '侧边栏保存逻辑必须序列化 wallpaperInteraction 配置');
 });
 
 // =========================================================================

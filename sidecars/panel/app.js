@@ -45,6 +45,15 @@ const TEXTS = {
     pinningDock: '固定中…',
     pinDockDone: '已将 Antigravity 固定到程序坞 (Dock)！',
     pinDockFail: '固定失败：',
+    macSeamlessDragTitle: '开屏 0 秒丝滑直拖 (辅助功能)',
+    macSeamlessDragDesc: '默认零权限模式 (路线 A)；开启并授权一次辅助功能后支持 0 秒直拖并实时对齐主窗 (路线 B)',
+    macAxLabel: '辅助功能权限',
+    macAxAuthBtn: '授权辅助功能',
+    macAxRecheckBtn: '刷新',
+    macAxTrusted: '已授权 · 路线 B 生效',
+    macAxUntrusted: '未授权 · 当前回退路线 A',
+    macAxPrompted: '已打开系统辅助功能设置，勾选 AntigravitySkinAgent 后点击「刷新」即可。',
+    macAxFail: '辅助功能检测失败：',
     cancelAction: '取消',
     confirmAction: '确认执行',
     confirmEnableKernel: '确认开启「内核级前置注入」吗？插件将备份官方 app.asar 并注入前置开屏与调试参数，随后自动重启 Antigravity 生效。',
@@ -54,8 +63,8 @@ const TEXTS = {
     confirmMacModeKeep: '确认切换为「独立启动器」吗？将停用后台守护，并生成独立入口 ~/Applications/Antigravity Skin.app。',
     generalTitle: '界面与交互',
     syncHint: '与「外观」菜单同步',
-    chineseLoc: '界面汉化 (中文)',
-    chineseLocDesc: '切换界面与看板语言',
+    chineseLoc: '插件与看板语言 (中文)',
+    chineseLocDesc: '切换控制面板与内嵌看板显示语言',
     chatStyle: '对话气泡样式',
     chatBubble: '气泡卡片 (Bubble)',
     chatNative: '原生透底 (Native)',
@@ -216,6 +225,15 @@ const TEXTS = {
     pinningDock: 'Pinning…',
     pinDockDone: 'Antigravity pinned to Dock!',
     pinDockFail: 'Pin failed: ',
+    macSeamlessDragTitle: '0s Native Splash Drag (Accessibility)',
+    macSeamlessDragDesc: 'Zero-permission Route A by default; enable & grant Accessibility once for instant 0s direct drag (Route B).',
+    macAxLabel: 'Accessibility',
+    macAxAuthBtn: 'Grant Access',
+    macAxRecheckBtn: 'Refresh',
+    macAxTrusted: 'Granted · Route B Active',
+    macAxUntrusted: 'Not Granted · Using Route A',
+    macAxPrompted: 'Opened System Settings > Accessibility. Enable AntigravitySkinAgent, then click Refresh.',
+    macAxFail: 'Accessibility check failed: ',
     cancelAction: 'Cancel',
     confirmAction: 'Confirm',
     confirmEnableKernel: 'Enable Kernel Boot Injection? Official app.asar will be backed up and patched, then Antigravity will restart.',
@@ -225,8 +243,8 @@ const TEXTS = {
     confirmMacModeKeep: 'Switch to Separate Launcher mode? Unloads background LaunchAgent and creates ~/Applications/Antigravity Skin.app instead.',
     generalTitle: 'UI & Interaction',
     syncHint: 'Synced with Appearance',
-    chineseLoc: 'Chinese Localization',
-    chineseLocDesc: 'Switch UI & dashboard language',
+    chineseLoc: 'Plugin & Dashboard Language (ZH)',
+    chineseLocDesc: 'Switch control panel & inline dashboard language',
     chatStyle: 'Chat Bubble Style',
     chatBubble: 'Bubble',
     chatNative: 'Native Transparent',
@@ -357,6 +375,7 @@ const TEXTS = {
 
 let lang = 'zh-CN';
 let config = {};
+let hasLoadedConfig = false;
 let assets = { wallpapers: [], bootVideos: [], bootScripts: [], libraryItems: [] };
 let saveTimer = null;
 let lastLocalSaveAt = 0;
@@ -581,6 +600,15 @@ function renderPatchStatus(patch, pluginVersion) {
   const macRow = $('mac-launcher-mode-row');
   if (macRow && platform !== undefined) macRow.hidden = !(platform === 'darwin' && !kernelOn);
 
+  const dragRow = $('mac-seamless-drag-row');
+  if (dragRow && platform !== undefined) dragRow.hidden = !(platform === 'darwin' && !kernelOn);
+
+  const axRow = $('mac-ax-row');
+  const seamlessOn = config?.features?.macSplashSeamlessDrag === true;
+  if (axRow && platform !== undefined) {
+    axRow.hidden = !(platform === 'darwin' && !kernelOn && seamlessOn);
+  }
+
   const dockRow = $('mac-dock-pin-row');
   if (dockRow && platform !== undefined) dockRow.hidden = !(platform === 'darwin' && !kernelOn);
 
@@ -798,6 +826,28 @@ function renderLibrarySummary() {
   sumEl.textContent = t('libSummary')(items.length, s, v, w);
 }
 
+function formatDprOption(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return '1.0';
+  return Number.isInteger(n) ? n.toFixed(1) : String(n);
+}
+
+function parseFiniteNum(raw, fallback) {
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function computeStateSig(cfg, patch, hostLang) {
+  return JSON.stringify({ config: cfg, patch, lang: hostLang });
+}
+
+function joinAssetPath(dir, file) {
+  if (!dir || !file) return '';
+  const sep = dir.includes('\\') && !dir.includes('/') ? '\\' : '/';
+  return `${dir.replace(/[\\/]+$/, '')}${sep}${String(file).replace(/^[\\/]+/, '')}`;
+}
+
 function renderConfig() {
   const f = config.features || {};
   const dw = f.dynamicWallpaper || {};
@@ -807,6 +857,12 @@ function renderConfig() {
   const dash = f.dashboard || {};
 
   if ($('cfg-chineseLocalization')) $('cfg-chineseLocalization').checked = f.chineseLocalization !== false;
+  if ($('cfg-macSplashSeamlessDrag')) $('cfg-macSplashSeamlessDrag').checked = f.macSplashSeamlessDrag === true;
+  const axRowCfg = $('mac-ax-row');
+  if (axRowCfg) {
+    const isMacZeroPatch = latestPatchStatus?.platform === 'darwin' && latestPatchStatus?.kernelInjection !== true;
+    axRowCfg.hidden = !(isMacZeroPatch && f.macSplashSeamlessDrag === true);
+  }
   if ($('cfg-chatStyleMode')) $('cfg-chatStyleMode').value = f.chatStyleMode === 'native' ? 'native' : 'bubble';
   if ($('cfg-dashboardInline')) $('cfg-dashboardInline').checked = dash.enabled !== false && dash.inlineEnabled !== false;
 
@@ -819,7 +875,10 @@ function renderConfig() {
   if ($('dw-builtin-section')) $('dw-builtin-section').hidden = dwUseLib;
   if ($('dw-library-section')) $('dw-library-section').hidden = !dwUseLib;
 
-  fillSelect($('cfg-dw-videoPath'), assets.wallpapers, dw.videoPath, i => (typeof i === 'string' ? i : i.path || i.name), i => (typeof i === 'string' ? i : i.name || i.file));
+  const assetVal = i => (typeof i === 'string' ? i : i.relPath || i.path || i.name);
+  const assetLabel = i => (typeof i === 'string' ? i : i.displayName || i.name || i.file);
+
+  fillSelect($('cfg-dw-videoPath'), assets.wallpapers, dw.videoPath, assetVal, assetLabel);
   const delWallBtn = $('dw-delete-video-btn');
   if (delWallBtn) delWallBtn.disabled = !dw.videoPath || dw.videoPath.startsWith('agy-lib:');
 
@@ -843,15 +902,15 @@ function renderConfig() {
 
   if ($('cfg-dw-fit')) $('cfg-dw-fit').value = dw.fit || 'cover';
   if ($('cfg-dw-fitPosition')) $('cfg-dw-fitPosition').value = dw.fitPosition || 'center';
-  const br = Number(dw.brightness ?? 0.85);
-  const ct = Number(dw.contrast ?? 1.05);
+  const br = parseFiniteNum(dw.brightness, 0.85);
+  const ct = parseFiniteNum(dw.contrast, 1.05);
   if ($('cfg-dw-brightness')) $('cfg-dw-brightness').value = String(br);
   if ($('val-dw-brightness')) $('val-dw-brightness').textContent = br.toFixed(2);
   if ($('cfg-dw-contrast')) $('cfg-dw-contrast').value = String(ct);
   if ($('val-dw-contrast')) $('val-dw-contrast').textContent = ct.toFixed(2);
 
-  if ($('cfg-dw-fps')) $('cfg-dw-fps').value = String(Number.isFinite(dw.fps) ? dw.fps : 60);
-  if ($('cfg-dw-renderDpr')) $('cfg-dw-renderDpr').value = Number(dw.renderDpr ?? 1.0).toFixed(Number(dw.renderDpr ?? 1.0) % 1 === 0 ? 1 : 2);
+  if ($('cfg-dw-fps')) $('cfg-dw-fps').value = String(parseFiniteNum(dw.fps, 60));
+  if ($('cfg-dw-renderDpr')) $('cfg-dw-renderDpr').value = formatDprOption(dw.renderDpr ?? 1.0);
   if ($('cfg-dw-sceneRenderer')) $('cfg-dw-sceneRenderer').value = dw.sceneRenderer === 'static' ? 'static' : 'dynamic';
   if ($('cfg-dw-interaction')) $('cfg-dw-interaction').checked = wi.enabled !== false;
   if ($('cfg-dw-modifierKey')) $('cfg-dw-modifierKey').value = wi.modifierKey || 'alt';
@@ -872,7 +931,7 @@ function renderConfig() {
   if ($('boot-builtin-section')) $('boot-builtin-section').hidden = bootUseLib;
   if ($('boot-library-section')) $('boot-library-section').hidden = !bootUseLib;
 
-  fillSelect($('cfg-boot-videoPath'), assets.bootVideos, boot.videoPath, i => (typeof i === 'string' ? i : i.path || i.name), i => (typeof i === 'string' ? i : i.name || i.file));
+  fillSelect($('cfg-boot-videoPath'), assets.bootVideos, boot.videoPath, assetVal, assetLabel);
   const delBootVidBtn = $('boot-delete-video-btn');
   if (delBootVidBtn) delBootVidBtn.disabled = !boot.videoPath || boot.videoPath.startsWith('agy-lib:');
 
@@ -880,27 +939,27 @@ function renderConfig() {
     $('boot-active-title').textContent = boot.wallpaperTitle || boot.title || (boot.wallpaperDir ? String(boot.wallpaperDir).split(/[/\\]/).filter(Boolean).pop() : t('notSelected'));
   }
 
-  fillSelect($('cfg-boot-scriptPath'), assets.bootScripts, boot.customCodePath || 'assets/scripts/default-boot.js', i => (typeof i === 'string' ? i : i.path || i.name), i => (typeof i === 'string' ? i : i.name || i.file), false);
+  fillSelect($('cfg-boot-scriptPath'), assets.bootScripts, boot.customCodePath || 'assets/scripts/default-boot.js', assetVal, assetLabel, false);
   const delScriptBtn = $('boot-delete-script-btn');
   if (delScriptBtn) {
     const sVal = $('cfg-boot-scriptPath')?.value || '';
     delScriptBtn.disabled = !sVal || sVal === 'assets/scripts/default-boot.js' || sVal.endsWith('/default-boot.js');
   }
 
-  const delay = Number(boot.autoEnterDelay ?? 3);
+  const delay = parseFiniteNum(boot.autoEnterDelay, 3);
   if ($('cfg-boot-delay')) $('cfg-boot-delay').value = String(delay);
   if ($('val-boot-delay')) $('val-boot-delay').textContent = delay === 0 ? '0s' : `${delay}s`;
 
   if ($('cfg-boot-fit')) $('cfg-boot-fit').value = boot.fit || 'cover';
   if ($('cfg-boot-fitPosition')) $('cfg-boot-fitPosition').value = boot.fitPosition || 'center';
-  const bBr = Number(boot.brightness ?? 1.0);
-  const bCt = Number(boot.contrast ?? 1.0);
+  const bBr = parseFiniteNum(boot.brightness, 1.0);
+  const bCt = parseFiniteNum(boot.contrast, 1.0);
   if ($('cfg-boot-brightness')) $('cfg-boot-brightness').value = String(bBr);
   if ($('val-boot-brightness')) $('val-boot-brightness').textContent = bBr.toFixed(2);
   if ($('cfg-boot-contrast')) $('cfg-boot-contrast').value = String(bCt);
   if ($('val-boot-contrast')) $('val-boot-contrast').textContent = bCt.toFixed(2);
-  if ($('cfg-boot-fps')) $('cfg-boot-fps').value = String(Number.isFinite(boot.fps) ? boot.fps : 60);
-  if ($('cfg-boot-renderDpr')) $('cfg-boot-renderDpr').value = Number(boot.renderDpr ?? 1.0).toFixed(Number(boot.renderDpr ?? 1.0) % 1 === 0 ? 1 : 2);
+  if ($('cfg-boot-fps')) $('cfg-boot-fps').value = String(parseFiniteNum(boot.fps, 60));
+  if ($('cfg-boot-renderDpr')) $('cfg-boot-renderDpr').value = formatDprOption(boot.renderDpr ?? 1.0);
 
   const libBox = $('cfg-lib-path');
   if (libBox) {
@@ -918,7 +977,9 @@ function collectConfig() {
   next.features = next.features || {};
   const f = next.features;
   const dwEnabled = $('cfg-dw-enabled')?.checked === true;
-  f.themeStyles = dwEnabled;
+  const bootEnabled = $('cfg-boot-enabled')?.checked === true;
+  f.themeStyles = dwEnabled || bootEnabled;
+  f.macSplashSeamlessDrag = $('cfg-macSplashSeamlessDrag')?.checked === true;
   f.chineseLocalization = $('cfg-chineseLocalization')?.checked !== false;
   f.language = f.chineseLocalization ? 'zh-CN' : 'en';
   f.chatStyleMode = $('cfg-chatStyleMode')?.value === 'native' ? 'native' : 'bubble';
@@ -940,10 +1001,10 @@ function collectConfig() {
   }
   f.dynamicWallpaper.fit = $('cfg-dw-fit')?.value || 'cover';
   f.dynamicWallpaper.fitPosition = $('cfg-dw-fitPosition')?.value || 'center';
-  f.dynamicWallpaper.brightness = Number($('cfg-dw-brightness')?.value ?? 0.85);
-  f.dynamicWallpaper.contrast = Number($('cfg-dw-contrast')?.value ?? 1.05);
-  f.dynamicWallpaper.fps = Number($('cfg-dw-fps')?.value ?? 60);
-  f.dynamicWallpaper.renderDpr = Number($('cfg-dw-renderDpr')?.value ?? 1.0);
+  f.dynamicWallpaper.brightness = parseFiniteNum($('cfg-dw-brightness')?.value, f.dynamicWallpaper.brightness ?? 0.85);
+  f.dynamicWallpaper.contrast = parseFiniteNum($('cfg-dw-contrast')?.value, f.dynamicWallpaper.contrast ?? 1.05);
+  f.dynamicWallpaper.fps = parseFiniteNum($('cfg-dw-fps')?.value, f.dynamicWallpaper.fps ?? 60);
+  f.dynamicWallpaper.renderDpr = parseFiniteNum($('cfg-dw-renderDpr')?.value, f.dynamicWallpaper.renderDpr ?? 1.0);
   f.dynamicWallpaper.sceneRenderer = $('cfg-dw-sceneRenderer')?.value === 'static' ? 'static' : 'dynamic';
   f.dynamicWallpaper.audioEnabled = $('cfg-dw-audioEnabled')?.checked === true;
   f.dynamicWallpaper.wallpaperInteraction = {
@@ -954,25 +1015,26 @@ function collectConfig() {
     showHud: $('cfg-dw-showHud')?.checked !== false
   };
 
-  f.bootAnimation = $('cfg-boot-enabled')?.checked === true;
+  f.bootAnimation = bootEnabled;
   f.bootAnimationConfig = f.bootAnimationConfig || {};
   f.bootAnimationConfig.type = $('cfg-boot-type')?.value === 'code' ? 'code' : 'video';
   if (!bootUseLib) {
     f.bootAnimationConfig.videoPath = $('cfg-boot-videoPath')?.value || '';
   }
   f.bootAnimationConfig.customCodePath = $('cfg-boot-scriptPath')?.value || 'assets/scripts/default-boot.js';
-  f.bootAnimationConfig.autoEnterDelay = Number($('cfg-boot-delay')?.value ?? 3);
+  f.bootAnimationConfig.autoEnterDelay = parseFiniteNum($('cfg-boot-delay')?.value, f.bootAnimationConfig.autoEnterDelay ?? 3);
   f.bootAnimationConfig.fit = $('cfg-boot-fit')?.value || 'cover';
   f.bootAnimationConfig.fitPosition = $('cfg-boot-fitPosition')?.value || 'center';
-  f.bootAnimationConfig.brightness = Number($('cfg-boot-brightness')?.value ?? 1.0);
-  f.bootAnimationConfig.contrast = Number($('cfg-boot-contrast')?.value ?? 1.0);
-  f.bootAnimationConfig.fps = Number($('cfg-boot-fps')?.value ?? 60);
-  f.bootAnimationConfig.renderDpr = Number($('cfg-boot-renderDpr')?.value ?? 1.0);
+  f.bootAnimationConfig.brightness = parseFiniteNum($('cfg-boot-brightness')?.value, f.bootAnimationConfig.brightness ?? 1.0);
+  f.bootAnimationConfig.contrast = parseFiniteNum($('cfg-boot-contrast')?.value, f.bootAnimationConfig.contrast ?? 1.0);
+  f.bootAnimationConfig.fps = parseFiniteNum($('cfg-boot-fps')?.value, f.bootAnimationConfig.fps ?? 60);
+  f.bootAnimationConfig.renderDpr = parseFiniteNum($('cfg-boot-renderDpr')?.value, f.bootAnimationConfig.renderDpr ?? 1.0);
 
   return next;
 }
 
 async function persistConfig(immediate = false) {
+  if (!hasLoadedConfig) return;
   config = collectConfig();
   lastLocalSaveAt = Date.now();
   lang = config?.features?.chineseLocalization === false ? 'en' : 'zh-CN';
@@ -984,7 +1046,7 @@ async function persistConfig(immediate = false) {
     lastLocalSaveAt = Date.now();
     try {
       await apiJson('/api/skin-config', 'POST', config);
-      lastStateSig = JSON.stringify({ config, patchState: $('patch-state-pill')?.textContent });
+      lastStateSig = computeStateSig(config, latestPatchStatus, lang);
       setNote(t('saved'));
     } catch (err) {
       setNote(`${t('saveError')}${err.message}`);
@@ -994,6 +1056,22 @@ async function persistConfig(immediate = false) {
   clearTimeout(saveTimer);
   if (immediate) return runSave();
   saveTimer = setTimeout(runSave, 180);
+}
+
+async function refreshMacAxStatus() {
+  const pill = $('mac-ax-pill');
+  const authBtn = $('mac-ax-auth-btn');
+  if (!pill) return;
+  try {
+    const res = await apiJson('/api/mac-accessibility');
+    const trusted = res?.trusted === true;
+    pill.className = 'status-pill ' + (trusted ? 'ok' : 'warn');
+    pill.textContent = trusted ? t('macAxTrusted') : t('macAxUntrusted');
+    if (authBtn) authBtn.hidden = trusted;
+  } catch {
+    pill.className = 'status-pill';
+    pill.textContent = t('stateUnknown');
+  }
 }
 
 async function refreshAll(silent = false) {
@@ -1006,7 +1084,7 @@ async function refreshAll(silent = false) {
       silent ? Promise.resolve(assets) : apiJson('/api/skin-assets').catch(() => assets)
     ]);
     if (silent && (saveTimer || propSaveTimer || Date.now() - lastLocalSaveAt < 1400)) return;
-    const nextSig = JSON.stringify({ config: value.config, patch: value.patchStatus, lang: value.hostLanguage });
+    const nextSig = computeStateSig(value.config, value.patchStatus, value.hostLanguage);
     if (silent && nextSig === lastStateSig) return;
     lastStateSig = nextSig;
 
@@ -1018,6 +1096,10 @@ async function refreshAll(silent = false) {
     localize();
     renderPatchStatus(value.patchStatus, value.pluginVersion);
     renderConfig();
+    hasLoadedConfig = true;
+    if (!silent && value.patchStatus?.platform === 'darwin' && value.patchStatus?.kernelInjection !== true && config?.features?.macSplashSeamlessDrag === true) {
+      void refreshMacAxStatus();
+    }
     if (libModalState.open) renderLibGrid();
     if (!silent) setNote(t('ready'));
   } catch (err) {
@@ -1207,6 +1289,7 @@ async function handleFileUpload(file, target) {
     const res = await apiJson('/api/skin-upload', 'POST', { target, name: file.name, dataBase64 });
     if (res?.relPath) {
       config.features = config.features || {};
+      config.features.themeStyles = true;
       if (target === 'wallpaper') {
         config.features.dynamicWallpaper = { ...(config.features.dynamicWallpaper || {}), enabled: true, sourceType: 'video', videoPath: res.relPath };
       } else if (target === 'boot-video') {
@@ -1419,12 +1502,13 @@ async function applyLibraryItem(item) {
   const itemAudio = item.audioFile || item.audio || '';
 
   if (libModalState.target === 'boot') {
+    config.features.themeStyles = true;
     config.features.bootAnimation = true;
     config.features.externalWallpaperLibrary.bootEnabled = true;
     config.features.bootAnimationConfig = {
       ...(config.features.bootAnimationConfig || {}),
       type: 'video',
-      videoPath: itemEntry ? `${itemDir}/${itemEntry}` : '',
+      videoPath: itemEntry ? joinAssetPath(itemDir, itemEntry) : '',
       wallpaperDir: itemDir,
       wallpaperTitle: item.title || '',
       previewFile: itemPreview
@@ -1442,7 +1526,7 @@ async function applyLibraryItem(item) {
       previewFile: itemPreview,
       audioFile: itemAudio,
       title: item.title || '',
-      videoPath: (item.type === 'video' && itemEntry) ? `${itemDir}/${itemEntry}` : ''
+      videoPath: (item.type === 'video' && itemEntry) ? joinAssetPath(itemDir, itemEntry) : ''
     };
   }
 
@@ -1551,6 +1635,31 @@ function bindEvents() {
     });
   });
 
+  $('cfg-macSplashSeamlessDrag')?.addEventListener('change', async () => {
+    await persistConfig(true);
+    if ($('cfg-macSplashSeamlessDrag')?.checked === true) {
+      void refreshMacAxStatus();
+    }
+  });
+
+  $('mac-ax-auth-btn')?.addEventListener('click', async () => {
+    const fb = $('repair-feedback');
+    if (fb) { fb.hidden = false; fb.textContent = ''; }
+    try {
+      const res = await apiJson('/api/mac-request-accessibility', 'POST');
+      if (res?.trusted) {
+        await refreshMacAxStatus();
+      } else {
+        if (fb) fb.textContent = t('macAxPrompted');
+        setTimeout(() => { void refreshMacAxStatus(); }, 800);
+      }
+    } catch (err) {
+      if (fb) fb.textContent = `${t('macAxFail')}${err.message}`;
+    }
+  });
+
+  $('mac-ax-recheck-btn')?.addEventListener('click', () => { void refreshMacAxStatus(); });
+
   $('pin-dock-btn')?.addEventListener('click', async () => {
     const btn = $('pin-dock-btn');
     const fb = $('repair-feedback');
@@ -1627,52 +1736,34 @@ function bindEvents() {
     $(id)?.addEventListener('change', () => persistConfig(true));
   }
 
-  $('cfg-dw-brightness')?.addEventListener('input', e => {
-    if ($('val-dw-brightness')) $('val-dw-brightness').textContent = Number(e.target.value).toFixed(2);
-    persistConfig(false);
-  });
-  $('cfg-dw-contrast')?.addEventListener('input', e => {
-    if ($('val-dw-contrast')) $('val-dw-contrast').textContent = Number(e.target.value).toFixed(2);
-    persistConfig(false);
-  });
-  $('cfg-boot-delay')?.addEventListener('input', e => {
-    const v = Number(e.target.value);
-    if ($('val-boot-delay')) $('val-boot-delay').textContent = v === 0 ? '0s' : `${v}s`;
-    persistConfig(false);
-  });
-  $('cfg-boot-brightness')?.addEventListener('input', e => {
-    if ($('val-boot-brightness')) $('val-boot-brightness').textContent = Number(e.target.value).toFixed(2);
-    persistConfig(false);
-  });
-  $('cfg-boot-contrast')?.addEventListener('input', e => {
-    if ($('val-boot-contrast')) $('val-boot-contrast').textContent = Number(e.target.value).toFixed(2);
-    persistConfig(false);
-  });
+  const sliderBindings = [
+    ['cfg-dw-brightness', 'val-dw-brightness', v => Number(v).toFixed(2)],
+    ['cfg-dw-contrast', 'val-dw-contrast', v => Number(v).toFixed(2)],
+    ['cfg-boot-delay', 'val-boot-delay', v => (Number(v) === 0 ? '0s' : `${Number(v)}s`)],
+    ['cfg-boot-brightness', 'val-boot-brightness', v => Number(v).toFixed(2)],
+    ['cfg-boot-contrast', 'val-boot-contrast', v => Number(v).toFixed(2)]
+  ];
+  for (const [inputId, valId, fmt] of sliderBindings) {
+    $(inputId)?.addEventListener('input', e => {
+      if ($(valId)) $(valId).textContent = fmt(e.target.value);
+      persistConfig(false);
+    });
+  }
 
   // Upload & Delete built-in assets
-  $('dw-upload-video-btn')?.addEventListener('click', () => $('dw-upload-video-file')?.click());
-  $('dw-upload-video-file')?.addEventListener('change', e => {
-    const f = e.target.files?.[0];
-    e.target.value = '';
-    if (f) handleFileUpload(f, 'wallpaper');
-  });
-  $('dw-delete-video-btn')?.addEventListener('click', () => handleDeleteAsset('wallpaper', $('cfg-dw-videoPath')?.value));
-
-  $('boot-upload-video-btn')?.addEventListener('click', () => $('boot-upload-video-file')?.click());
-  $('boot-upload-video-file')?.addEventListener('change', e => {
-    const f = e.target.files?.[0];
-    e.target.value = '';
-    if (f) handleFileUpload(f, 'boot-video');
-  });
-  $('boot-delete-video-btn')?.addEventListener('click', () => handleDeleteAsset('boot-video', $('cfg-boot-videoPath')?.value));
-
-  $('boot-upload-script-btn')?.addEventListener('click', () => $('boot-upload-script-file')?.click());
-  $('boot-upload-script-file')?.addEventListener('change', e => {
-    const f = e.target.files?.[0];
-    e.target.value = '';
-    if (f) handleFileUpload(f, 'boot-script');
-  });
-  $('boot-delete-script-btn')?.addEventListener('click', () => handleDeleteAsset('boot-script', $('cfg-boot-scriptPath')?.value));
+  for (const [uploadBtnId, fileInputId, deleteBtnId, selectId, target] of [
+    ['dw-upload-video-btn', 'dw-upload-video-file', 'dw-delete-video-btn', 'cfg-dw-videoPath', 'wallpaper'],
+    ['boot-upload-video-btn', 'boot-upload-video-file', 'boot-delete-video-btn', 'cfg-boot-videoPath', 'boot-video'],
+    ['boot-upload-script-btn', 'boot-upload-script-file', 'boot-delete-script-btn', 'cfg-boot-scriptPath', 'boot-script']
+  ]) {
+    $(uploadBtnId)?.addEventListener('click', () => $(fileInputId)?.click());
+    $(fileInputId)?.addEventListener('change', e => {
+      const f = e.target.files?.[0];
+      e.target.value = '';
+      if (f) handleFileUpload(f, target);
+    });
+    $(deleteBtnId)?.addEventListener('click', () => handleDeleteAsset(target, $(selectId)?.value));
+  }
 
   // Boot preview
   $('boot-preview-btn')?.addEventListener('click', async () => {

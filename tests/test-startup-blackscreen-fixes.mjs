@@ -5,13 +5,18 @@
  *   2. client/modules/wallpaper.js (boot video deferral, pre-warm, resume, readiness, CDP ensure)
  *   3. client/modules/boot-animation.js (re-entry __agyBootPlaying lock while host active)
  *   4. client/index.js (ContrastGuard pure read/write separation & boot deferral)
- *   5. client/modules/i18n-engine.js (chineseLocalization flag, boot deferral, self-mutation guard)
  */
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
+import {
+  shouldInlineWebWallGL,
+  computeBundleHash,
+  isBootActiveEffective,
+  isWallpaperSkinActive
+} from '../sidecars/skin-engine/config.mjs';
+import { isMainAppTarget } from '../sidecars/skin-engine/cdp-manager.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -299,20 +304,10 @@ function createMockDOM(options = {}) {
 }
 
 // =========================================================================
-// 1. sidecars/skin-engine/main.mjs guards & conditional webwallgl bundling
+// 1. sidecars/skin-engine guards & conditional webwallgl bundling
 // =========================================================================
-test('1.1 main.mjs shouldInlineWebWallGL & computeBundleHash + CDP guard invariants', () => {
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'sidecars/skin-engine/main.mjs'), 'utf8');
-
-  const fnStart = mainSrc.indexOf('function shouldInlineWebWallGL(cfg)');
-  const hashEnd = mainSrc.indexOf('async function ensureWebWallGLOnActiveSessions()');
-  assert.ok(fnStart > 0 && hashEnd > fnStart, 'main.mjs 必须包含 shouldInlineWebWallGL 与 computeBundleHash');
-
-  const helperSlice = mainSrc.slice(fnStart, hashEnd);
-  const sandbox = {};
-  vm.runInNewContext(`${helperSlice}\nthis.shouldInlineWebWallGL = shouldInlineWebWallGL;\nthis.computeBundleHash = computeBundleHash;`, sandbox);
-
-  assert.equal(sandbox.shouldInlineWebWallGL({
+test('1.1 skin-engine shouldInlineWebWallGL & computeBundleHash + CDP guard invariants', () => {
+  assert.equal(shouldInlineWebWallGL({
     enabled: true,
     features: {
       bootAnimation: true,
@@ -321,7 +316,7 @@ test('1.1 main.mjs shouldInlineWebWallGL & computeBundleHash + CDP guard invaria
     }
   }), false, 'video 模式下即使有历史 wallpaperDir 也不应冷启动内联 1.1MB webwallgl.js');
 
-  assert.equal(sandbox.shouldInlineWebWallGL({
+  assert.equal(shouldInlineWebWallGL({
     enabled: true,
     features: {
       bootAnimation: true,
@@ -329,14 +324,14 @@ test('1.1 main.mjs shouldInlineWebWallGL & computeBundleHash + CDP guard invaria
     }
   }), false, 'web 模式下不应内联 webwallgl.js');
 
-  assert.equal(sandbox.shouldInlineWebWallGL({
+  assert.equal(shouldInlineWebWallGL({
     enabled: true,
     features: {
       dynamicWallpaper: { enabled: true, sourceType: 'scene', wallpaperDir: '/scene/dir' }
     }
   }), true, 'scene 模式必须内联 webwallgl.js');
 
-  assert.equal(sandbox.shouldInlineWebWallGL({
+  assert.equal(shouldInlineWebWallGL({
     enabled: true,
     features: {
       bootAnimation: true,
@@ -345,12 +340,14 @@ test('1.1 main.mjs shouldInlineWebWallGL & computeBundleHash + CDP guard invaria
     }
   }), true, 'scene 开屏模式必须内联 webwallgl.js');
 
-  const h1 = sandbox.computeBundleHash('abc123');
-  const h2 = sandbox.computeBundleHash('abc124');
+  const h1 = computeBundleHash('abc123');
+  const h2 = computeBundleHash('abc124');
   assert.notEqual(h1, h2, 'computeBundleHash 应对不同 bundle 生成不同摘要');
 
-  assert.ok(mainSrc.includes('WebSocket.CONNECTING'), 'connectBrowserTarget 必须同时判断 WebSocket.CONNECTING，禁止重复建立 CDP 会话');
-  assert.ok(mainSrc.includes("msg.params?.frame?.parentId"), 'Page.frameNavigated 必须跳过子 iframe/webview 导航');
+  const cdpSrc = fs.readFileSync(path.join(ROOT, 'sidecars/skin-engine/cdp-manager.mjs'), 'utf8');
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'sidecars/skin-engine/main.mjs'), 'utf8');
+  assert.ok(cdpSrc.includes('WebSocket.CONNECTING'), 'connectBrowserTarget 必须同时判断 WebSocket.CONNECTING，禁止重复建立 CDP 会话');
+  assert.ok(cdpSrc.includes("msg.params?.frame?.parentId"), 'Page.frameNavigated 必须跳过子 iframe/webview 导航');
   assert.ok(mainSrc.includes('/api/vendor/webwallgl/ensure'), '必须暴露 /api/vendor/webwallgl/ensure 动态补注端点');
 });
 
@@ -513,61 +510,13 @@ test('4.1 ContrastGuard 读写阶段严格分离（零交错回流）且不误�
 });
 
 // =========================================================================
-// 5. client/modules/i18n-engine.js boot deferral, flag, & self-mutation guard
+// 5. Host DOM i18n engine removal guard (native Antigravity i18n supersedes it)
 // =========================================================================
-test('5.1 i18n-engine 支持 chineseLocalization:false、开屏期间延迟与自身修改零回环', () => {
-  let treeWalkerCount = 0;
-
-  // Case A: chineseLocalization: false
-  {
-    const { mockWin, mockDoc, MockMutationObserver } = createMockDOM({
-      onTreeWalker: () => { treeWalkerCount++; }
-    });
-    mockWin.__AG_SKIN_CONFIG__ = { features: { chineseLocalization: false, language: 'zh-CN' } };
-    const code = fs.readFileSync(path.join(ROOT, 'client/modules/i18n-engine.js'), 'utf8');
-    const fn = new Function('window', 'document', 'Node', 'NodeFilter', 'MutationObserver', code);
-    fn(mockWin, mockDoc, { ELEMENT_NODE: 1, TEXT_NODE: 3, DOCUMENT_NODE: 9 }, { SHOW_TEXT: 4, SHOW_ELEMENT: 1, FILTER_ACCEPT: 1, FILTER_REJECT: 2 }, MockMutationObserver);
-    assert.equal(mockWin.__agyI18n.getLanguage(), 'en', 'chineseLocalization:false 时应保持 en');
-    assert.equal(treeWalkerCount, 0, '未启用汉化时不应遍历整个 DOM');
-  }
-
-  // Case B: boot deferral + self-mutation attribute guard
-  {
-    treeWalkerCount = 0;
-    const { Elem, mockWin, mockDoc, MockMutationObserver, MutationObservers } = createMockDOM({
-      onTreeWalker: () => { treeWalkerCount++; }
-    });
-    mockWin.__AG_SKIN_CONFIG__ = { features: { chineseLocalization: true, language: 'zh-CN' } };
-    mockWin.__agyBootPlaying = true;
-
-    const modal = new Elem('DIV', 'settings');
-    modal.classList.add('settings-modal-container');
-    const btn = new Elem('BUTTON', 'btn-settings');
-    btn.setAttribute('aria-label', 'Settings');
-    modal.appendChild(btn);
-    mockDoc.body.appendChild(modal);
-
-    const code = fs.readFileSync(path.join(ROOT, 'client/modules/i18n-engine.js'), 'utf8');
-    const fn = new Function('window', 'document', 'Node', 'NodeFilter', 'MutationObserver', code);
-    fn(mockWin, mockDoc, { ELEMENT_NODE: 1, TEXT_NODE: 3, DOCUMENT_NODE: 9 }, { SHOW_TEXT: 4, SHOW_ELEMENT: 1, FILTER_ACCEPT: 1, FILTER_REJECT: 2 }, MockMutationObserver);
-
-    assert.equal(treeWalkerCount, 0, '开屏动画激活期不得同步执行全树 TreeWalker');
-
-    mockWin.__agyBootPlaying = false;
-    mockWin.__agyI18n.resumeAfterBoot();
-    assert.equal(treeWalkerCount, 1, '开屏结束唤醒后应执行 1 次全树汉化');
-    assert.equal(btn.getAttribute('aria-label'), '设置', '按钮 aria-label 应被翻译为 设置');
-
-    // Redundant setLanguage('zh-CN') must not re-walk entire document
-    mockWin.__agyI18n.setLanguage('zh-CN');
-    assert.equal(treeWalkerCount, 1, '相同语言重复调用 setLanguage 不得反复全树 TreeWalker');
-
-    // Attribute mutation matching our own translated value must NOT schedule TreeWalker
-    const obs = MutationObservers[MutationObservers.length - 1];
-    assert.ok(obs, '应启动 i18n MutationObserver');
-    obs.trigger([{ type: 'attributes', target: btn, attributeName: 'aria-label' }]);
-    assert.equal(treeWalkerCount, 1, '自身 aria-label 属性回流不得触发 TreeWalker');
-  }
+test('5.1 已彻底移除宿主 DOM 汉化引擎，CDP 注入包不再携带 i18n-engine.js', () => {
+  assert.equal(fs.existsSync(path.join(ROOT, 'client/modules/i18n-engine.js')), false, 'client/modules/i18n-engine.js 应已移除');
+  assert.equal(fs.existsSync(path.join(ROOT, 'client/i18n')), false, 'client/i18n 词典目录应已移除');
+  const cdpSrc = fs.readFileSync(path.join(ROOT, 'sidecars/skin-engine/cdp-manager.mjs'), 'utf8');
+  assert.equal(cdpSrc.includes('i18n-engine.js'), false, 'cdp-manager.mjs 不得再打包注入 i18n-engine.js');
 });
 
 // =========================================================================
@@ -696,20 +645,15 @@ test('6.2 startVideoBoot 必须等待首帧就绪后再启动自动倒计时与�
   assert.ok(readyDismissTimer, '视频触发 loadeddata 后应立即启动 autoEnterDelay 倒计时');
 });
 
-test('6.3 main.mjs 覆盖小写 doctype 白底页降黑及 streamVideoFile 流关闭保护', () => {
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'sidecars/skin-engine/main.mjs'), 'utf8');
-  assert.ok(mainSrc.includes("lowerUrl.includes('doctype')"), 'handleNativeLoadingOverlay 应不区分大小写匹配 <!doctype html> 白底页面');
-  assert.ok(mainSrc.includes('const hadLogo = !!oldLogo;'), '纯白背景页无 Logo 时只置黑背景，不叠加载旋转胶囊');
-  assert.ok(mainSrc.includes("req.on('close', destroyStream)") && mainSrc.includes("res.on('close', destroyStream)"), 'streamVideoFile 应在请求/响应中断时销毁 fileStream');
+test('6.3 cdp-manager & media-assets 覆盖小写 doctype 白底页降黑及 streamVideoFile 流关闭保护', () => {
+  const cdpSrc = fs.readFileSync(path.join(ROOT, 'sidecars/skin-engine/cdp-manager.mjs'), 'utf8');
+  const mediaSrc = fs.readFileSync(path.join(ROOT, 'sidecars/skin-engine/media-assets.mjs'), 'utf8');
+  assert.ok(cdpSrc.includes("lowerUrl.includes('doctype')"), 'handleNativeLoadingOverlay 应不区分大小写匹配 <!doctype html> 白底页面');
+  assert.ok(cdpSrc.includes('const hadLogo = !!oldLogo;'), '纯白背景页无 Logo 时只置黑背景，不叠加载旋转胶囊');
+  assert.ok(mediaSrc.includes("req.on('close', destroyStream)") && mediaSrc.includes("res.on('close', destroyStream)"), 'streamVideoFile 应在请求/响应中断时销毁 fileStream');
 });
 
 test('7.1 isMainAppTarget 严格隔离外部开发服务与内部临时 Webview', async () => {
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'sidecars/skin-engine/main.mjs'), 'utf8');
-  const match = mainSrc.match(/function isMainAppTarget\(target\)\s*\{([\s\S]*?)\n\}/);
-  assert.ok(match, '必须在 main.mjs 中找到 isMainAppTarget 函数实现');
-
-  const isMainAppTarget = new Function('target', match[1]);
-
   // 1. 外部开发服务严禁误判
   assert.equal(isMainAppTarget({ type: 'page', url: 'http://localhost:3005/admin?token=test#/audit', title: 'Admin' }), false);
   assert.equal(isMainAppTarget({ type: 'page', url: 'http://localhost:3000/', title: 'React App' }), false);
@@ -725,12 +669,7 @@ test('7.1 isMainAppTarget 严格隔离外部开发服务与内部临时 Webview'
   assert.equal(isMainAppTarget({ type: 'page', url: 'http://127.0.0.1:59301/c/abcdef12-3456?mode=split', title: 'Antigravity' }), true);
 });
 
-test('7.2 i18n-engine 与 ContrastGuard 阻断 AI 流式输出与编辑器高频 DOM 监听', () => {
-  const i18nSrc = fs.readFileSync(path.join(ROOT, 'client/modules/i18n-engine.js'), 'utf8');
-  assert.ok(i18nSrc.includes("cls.includes('agent-response')") || i18nSrc.includes("testId === 'agent-response'"), 'isPrunableSubtree 应跳过 agent-response 容器');
-  assert.ok(i18nSrc.includes("cls.includes('rendered-markdown')"), 'isPrunableSubtree 应跳过 rendered-markdown');
-  assert.ok(i18nSrc.includes("t.parentElement && shouldSkip(t.parentElement)"), 'characterData 变更应在父级为可跳过容器时直接跳过');
-
+test('7.2 ContrastGuard 阻断 AI 流式输出与编辑器高频 DOM 扫描', () => {
   const indexSrc = fs.readFileSync(path.join(ROOT, 'client/index.js'), 'utf8');
   assert.ok(indexSrc.includes('.monaco-editor') && indexSrc.includes('[data-testid="agent-response"]'), 'ContrastGuard 应避开编辑器与 AI 回复流式容器');
 });
@@ -919,18 +858,16 @@ test('8.2 从壁纸激活态热切换关闭动态壁纸时，完整卸载样式�
 });
 
 test('8.3 总开关关闭联动开屏停用；单独开启开屏动画时就绪放行不阻塞', async () => {
-  // A. main.mjs shouldInlineWebWallGL 在 themeStyles:false 时必须返回 false
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'sidecars/skin-engine/main.mjs'), 'utf8');
-  const fnStart = mainSrc.indexOf('function shouldInlineWebWallGL(cfg)');
-  const hashEnd = mainSrc.indexOf('async function ensureWebWallGLOnActiveSessions()');
-  const sandbox = {};
-  vm.runInNewContext(`${mainSrc.slice(fnStart, hashEnd)}\nthis.shouldInlineWebWallGL = shouldInlineWebWallGL;\nthis.isBootActiveEffective = isBootActiveEffective;\nthis.isWallpaperSkinActive = isWallpaperSkinActive;`, sandbox);
-
-  assert.equal(sandbox.isBootActiveEffective({
+  // A. config.mjs shouldInlineWebWallGL 在 themeStyles:false 时必须返回 false
+  assert.equal(isBootActiveEffective({
     enabled: true,
     features: { themeStyles: false, bootAnimation: true }
   }), false, '总开关 themeStyles:false 时必须停用开屏动画');
-  assert.equal(sandbox.shouldInlineWebWallGL({
+  assert.equal(isWallpaperSkinActive({
+    enabled: true,
+    features: { themeStyles: false, dynamicWallpaper: { enabled: true, sourceType: 'video', videoPath: '/v.mp4' } }
+  }), false, '总开关 themeStyles:false 时壁纸激活态必须为 false');
+  assert.equal(shouldInlineWebWallGL({
     enabled: true,
     features: { themeStyles: false, bootAnimation: true, bootAnimationConfig: { mode: 'scene' }, dynamicWallpaper: { enabled: true, sourceType: 'scene', wallpaperDir: '/s' } }
   }), false, '总开关关闭时不得内联 webwallgl');
@@ -976,10 +913,10 @@ test('8.3 总开关关闭联动开屏停用；单独开启开屏动画时就绪�
 });
 
 test('8.4 Sidecar checkHealthAndHeal 与 loadingOverlay.js 门控对齐检查', () => {
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'sidecars/skin-engine/main.mjs'), 'utf8');
+  const cdpSrc = fs.readFileSync(path.join(ROOT, 'sidecars/skin-engine/cdp-manager.mjs'), 'utf8');
   assert.ok(
-    mainSrc.includes('const needWall = cfg?.enabled !== false && cfg?.features?.themeStyles !== false && wallCfg?.enabled === true && wallHasSource;') &&
-    mainSrc.includes('const needStyle = needWall;'),
+    cdpSrc.includes('const needWall = cfg?.enabled !== false && cfg?.features?.themeStyles !== false && wallCfg?.enabled === true && wallHasSource;') &&
+    cdpSrc.includes('const needStyle = needWall;'),
     'checkHealthAndHeal 必须以壁纸激活态作为 needStyle 判定条件，避免纯原版/仅开屏模式误判重注'
   );
 
@@ -989,24 +926,22 @@ test('8.4 Sidecar checkHealthAndHeal 与 loadingOverlay.js 门控对齐检查', 
   assert.ok(overlaySrc.includes('restoreNativeTitleBarAndBg()'), 'loadingOverlay 退场且无壁纸时必须还原原生标题栏与背景');
 });
 
-test('8.5 外观菜单：AI 对话样式移入动态壁纸子配置区并更新引导文案', () => {
-  const menuSrc = fs.readFileSync(path.join(ROOT, 'client/modules/appearance-menu.js'), 'utf8');
-  const videoWrapStart = menuSrc.indexOf('id="agy-wrap-video-path"');
-  const wallLibRowStart = menuSrc.indexOf('id="agy-wallpaper-lib-row"');
-  const bootSectionStart = menuSrc.indexOf("createSwitchHtml('agy-opt-boot'");
-  const chatRowPos = menuSrc.indexOf('id="agy-chat-style-row"');
-  assert.ok(videoWrapStart > 0 && wallLibRowStart > videoWrapStart && bootSectionStart > wallLibRowStart, '必须存在动态壁纸展开区与开屏区块');
-  assert.ok(chatRowPos > videoWrapStart && chatRowPos < wallLibRowStart && chatRowPos < bootSectionStart, 'AI 对话样式必须位于 #agy-wrap-video-path 内部，跟随动态壁纸开关显隐');
-  assert.ok(menuSrc.includes('#agy-wrap-video-path #agy-chat-style-row'), '幂等重建条件必须检测 #agy-chat-style-row 已嵌套在 #agy-wrap-video-path 内');
-  assert.equal(menuSrc.includes('关闭时仅保留毛玻璃穿透'), false, '必须移除误导性的「关闭时仅保留毛玻璃穿透」文案');
+test('8.5 Sidecar 控制面板：独立开启开屏动画与对话样式/DPR 选项联动正确', () => {
+  const htmlSrc = fs.readFileSync(path.join(ROOT, 'sidecars/panel/index.html'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(ROOT, 'sidecars/panel/app.js'), 'utf8');
+  assert.ok(htmlSrc.includes('id="cfg-chatStyleMode"'), '侧边栏必须提供对话样式选择控件');
+  assert.ok(appSrc.includes('f.themeStyles = dwEnabled || bootEnabled;'), '仅开启开屏动画而关闭动态壁纸时，themeStyles 仍须保持为 true 以激活开屏');
+  assert.ok(appSrc.includes('function formatDprOption('), 'DPR 下拉框值必须与 <option> (0.5/0.75/1.0/1.25/1.5) 精确匹配');
 });
 
 test('8.6 跨平台补丁识别（macOS/Windows）与 loadingOverlay 退场抗闪白清理闭环', () => {
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'sidecars/skin-engine/main.mjs'), 'utf8');
-  assert.ok(mainSrc.includes('function isHostBootOverlayPatched('), 'main.mjs 必须抽取跨平台宿主补丁判定 helper');
-  assert.equal(mainSrc.includes('const isWindowsPatched ='), false, '不得再将 loadingOverlay.js 补丁接管硬编码限制在 win32');
-  assert.ok(mainSrc.includes("f.bootAnimationConfig.type === 'scene' || f.bootAnimationConfig.mode === 'scene'"), 'shouldInlineWebWallGL 应兼容 scene 开屏 type 与 mode 字段');
-  assert.ok(mainSrc.includes('if (!hostPatched && isBootActiveEffective(cfg) && !alreadyBooted)'), 'macOS 已打补丁时 ws.onopen 不得注入 #agy-macos-anti-flash');
+  const hostSrc = fs.readFileSync(path.join(ROOT, 'sidecars/skin-engine/host-bridge.mjs'), 'utf8');
+  const cfgSrc = fs.readFileSync(path.join(ROOT, 'sidecars/skin-engine/config.mjs'), 'utf8');
+  const cdpSrc = fs.readFileSync(path.join(ROOT, 'sidecars/skin-engine/cdp-manager.mjs'), 'utf8');
+  assert.ok(hostSrc.includes('export function isHostBootOverlayPatched('), 'host-bridge.mjs 必须抽取跨平台宿主补丁判定 helper');
+  assert.equal(cdpSrc.includes('const isWindowsPatched ='), false, '不得再将 loadingOverlay.js 补丁接管硬编码限制在 win32');
+  assert.ok(cfgSrc.includes("f.bootAnimationConfig.type === 'scene' || f.bootAnimationConfig.mode === 'scene'"), 'shouldInlineWebWallGL 应兼容 scene 开屏 type 与 mode 字段');
+  assert.ok(cdpSrc.includes('if (!hostPatched && isBootActiveEffective(cfg) && !alreadyBooted)'), 'macOS 已打补丁时 ws.onopen 不得注入 #agy-macos-anti-flash');
 
   const overlaySrc = fs.readFileSync(path.join(ROOT, 'loadingOverlay.js'), 'utf8');
   assert.ok(overlaySrc.includes('buildRendererBootSyncScript'), 'loadingOverlay.js 应统一构建渲染进程开屏状态同步脚本');
@@ -1118,13 +1053,14 @@ test('8.8 补丁脚本与一键修复跨平台脱离重启机制检查', () => {
   assert.ok(patchSrc.includes('[A]ntigravity'), 'macOS pgrep/pkill 模式不得误匹配 helper 脚本自身命令行');
   assert.ok(patchSrc.includes("SKIP_RELAUNCH === '1'"), '必须保留 SKIP_RELAUNCH=1 供后台自愈与免重启热更新使用');
 
+  const hostSrc = fs.readFileSync(path.join(ROOT, 'sidecars/skin-engine/host-bridge.mjs'), 'utf8');
   const mainSrc = fs.readFileSync(path.join(ROOT, 'sidecars/skin-engine/main.mjs'), 'utf8');
-  assert.ok(mainSrc.includes('function resolvePatchNodeAndEnv('), 'Sidecar 必须正确解析系统 Node 与干净环境变量再派发补丁任务');
+  assert.ok(hostSrc.includes('export function resolvePatchNodeAndEnv('), 'Sidecar 必须正确解析系统 Node 与干净环境变量再派发补丁任务');
   assert.ok(mainSrc.includes('autoRestart: true'), '/api/patch-boot 响应必须标记自动重启行为');
   assert.ok(!mainSrc.includes("env: { ...cleanEnv, SKIP_KILL: '1', SKIP_RELAUNCH: '1' }"), '/api/patch-boot macOS 分支不得再硬编码跳过重启');
 
-  const menuSrc = fs.readFileSync(path.join(ROOT, 'client/modules/appearance-menu.js'), 'utf8');
-  assert.ok(menuSrc.includes('自动安全关闭并重启 Antigravity'), '一键修复确认弹窗须明确告知将自动重启');
+  const appSrc = fs.readFileSync(path.join(ROOT, 'sidecars/panel/app.js'), 'utf8');
+  assert.ok(appSrc.includes('confirmEnableKernel') && appSrc.includes('重启'), 'Sidecar 确认面板须明确告知将自动重启');
 });
 
 test('8.9 Retina HiDPI 下 scene 壁纸按 devicePixelRatio 缩放、防重复重建且优先加载原生 scene-poster', async () => {
@@ -1204,10 +1140,86 @@ test('8.9 Retina HiDPI 下 scene 壁纸按 devicePixelRatio 缩放、防重复�
   assert.ok(mockWin.__agySceneRenderer.canvas.classList.contains('agy-scene-canvas'));
   assert.ok(mockWin.__agySceneRenderer.canvas.classList.contains('agy-scene-live'));
 
-  const modalSrc = fs.readFileSync(path.join(ROOT, 'client/modules/media-display-modal.js'), 'utf8');
-  assert.ok(modalSrc.includes('__agyAppliedDpr'), 'media-display-modal.js 应同步记录 __agyAppliedDpr 避免保存后重复重建');
+  handle.destroy();
+});
+
+test('8.10 关闭开屏动画时（无 __agy_booted__），窗口隐藏仍须暂停 WebGL 场景且恢复可见时重启', async () => {
+  const docListeners = new Map();
+  const { Elem, mockWin, mockDoc, sessionStorage, MockMutationObserver } = createMockDOM({ readyState: 'complete' });
+  mockDoc.hidden = false;
+  mockDoc.addEventListener = (type, cb) => {
+    if (!docListeners.has(type)) docListeners.set(type, []);
+    docListeners.get(type).push(cb);
+  };
+  mockDoc.removeEventListener = (type, cb) => {
+    if (!docListeners.has(type)) return;
+    docListeners.set(type, docListeners.get(type).filter(fn => fn !== cb));
+  };
+
+  mockWin.__AG_SKIN_CONFIG__ = {
+    enabled: true,
+    features: {
+      themeStyles: true,
+      bootAnimation: false,
+      dynamicWallpaper: { enabled: true, sourceType: 'scene', wallpaperDir: '/fake/hutao' }
+    }
+  };
+  mockWin.__agyBootPlaying = false;
+  mockWin.__AG_SKIN_PORT__ = 59288;
+
+  let pauseCalls = 0;
+  let resumeCalls = 0;
+  mockWin.WebWallGL = {
+    mount: async (box) => {
+      const canvas = new Elem('CANVAS');
+      box.appendChild(canvas);
+      return {
+        canvas,
+        setFps() {},
+        setFit() {},
+        setProperties() {},
+        setRenderDpr() {},
+        resume() { resumeCalls++; },
+        pause() { pauseCalls++; },
+        destroy() {}
+      };
+    }
+  };
+
+  globalThis.window = mockWin;
+  globalThis.document = mockDoc;
+  globalThis.sessionStorage = sessionStorage;
+  globalThis.history = { pushState() {}, replaceState() {} };
+  globalThis.MutationObserver = MockMutationObserver;
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ ok: true }) });
+  Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true, writable: true });
+
+  const { initWallpaper } = await import(`../client/modules/wallpaper.js?bgpause=${Date.now()}`);
+  const beforeInitCount = (docListeners.get('visibilitychange') || []).length;
+  const handle = initWallpaper({
+    enableVideo: true,
+    sourceType: 'scene',
+    wallpaperDir: '/fake/hutao',
+    sceneRenderer: 'dynamic'
+  });
+
+  await new Promise((r) => setTimeout(r, 40));
+  assert.ok((docListeners.get('visibilitychange') || []).length > beforeInitCount, 'initWallpaper 应注册 visibilitychange 监听');
+
+  // Simulate hiding the window while bootAnimation:false and sessionStorage has no __agy_booted__
+  mockDoc.hidden = true;
+  mockDoc.visibilityState = 'hidden';
+  for (const cb of (docListeners.get('visibilitychange') || []).slice()) cb();
+  assert.ok(pauseCalls >= 1, '关闭开屏动画时窗口进入后台也必须暂停 WebGL 渲染以节电');
+
+  const prevResumes = resumeCalls;
+  mockDoc.hidden = false;
+  mockDoc.visibilityState = 'visible';
+  for (const cb of (docListeners.get('visibilitychange') || []).slice()) cb();
+  assert.ok(resumeCalls > prevResumes, '窗口重新可见时必须恢复 WebGL 渲染');
 
   handle.destroy();
+  assert.equal((docListeners.get('visibilitychange') || []).length, beforeInitCount, 'destroy() 必须彻底卸载 initWallpaper 注册的所有 visibilitychange 监听防止泄漏');
 });
 
 // Run queue cleanly

@@ -150,8 +150,9 @@ function syncTitleBarOverlay(force = false) {
 
 window.__agySyncTitleBar = syncTitleBarOverlay;
 
-// 启动阶段多梯队保活执行（彻底压制宿主冷启动 0~8 秒内的延迟主题初始化）
-if (typeof window !== 'undefined') {
+// 启动阶段多梯队保活执行（彻底压制宿主冷启动 0~8 秒内的延迟主题初始化，且防重复注入叠加监听）
+if (typeof window !== 'undefined' && !window.__agyTitleBarSyncBound) {
+  window.__agyTitleBarSyncBound = true;
   syncTitleBarOverlay(true);
   [50, 100, 200, 300, 500, 800, 1200, 1800, 2500, 3500, 5000, 7500].forEach(delay => {
     setTimeout(() => syncTitleBarOverlay(true), delay);
@@ -191,7 +192,7 @@ if (typeof window !== 'undefined') {
     }
 
     // 监听系统级深浅色媒体查询变化
-    if (typeof window !== 'undefined' && window.matchMedia) {
+    if (window.matchMedia) {
       try {
         const mql = window.matchMedia('(prefers-color-scheme: dark)');
         if (mql.addEventListener) {
@@ -817,9 +818,6 @@ export function initWallpaper(options = {}) {
   window.addEventListener('wheel', onGlobalWheel, { capture: true, passive: false });
 
   // 3. 动态壁纸推迟加载状态与超时安全兜底
-  let isWallpaperDeferred = false;
-  let bootFallbackTimer = null;
-
   let videoDeferFallbackTimer = null;
 
   function shouldDeferWallpaperForBoot() {
@@ -1114,10 +1112,6 @@ export function initWallpaper(options = {}) {
     return FIT_POSITIONS.indexOf(s) >= 0 ? s : 'center';
   }
 
-  // 场景壁纸的画质底线：缩略图本身只有 1024²（部分甚至 160²~256²），
-  // 无上限放大会直接糊成色块，因此限制最大放大倍数，超出部分交给模糊填充层兜底。
-  const SCENE_MAX_UPSCALE = 2;
-
   // 当前生效的铺满策略（支持运行时热更新，无需重建媒体节点）
   // wallpaperFitSetting 保存配置原值（可能是 auto），wallpaperFit 保存解析后的具体模式
   let wallpaperFitSetting = normalizeFitSetting(fit);
@@ -1145,11 +1139,6 @@ export function initWallpaper(options = {}) {
   function setImp(el, prop, value) {
     if (!el || !el.style || value === undefined || value === null) return;
     try { el.style.setProperty(prop, String(value), 'important'); } catch (_) {}
-  }
-
-  function clearImp(el, prop) {
-    if (!el || !el.style) return;
-    try { el.style.removeProperty(prop); } catch (_) {}
   }
 
   // 视口盒子：fixed + 四边贴合 + 100% 尺寸，永不受滚动条与宿主容器影响
@@ -2109,7 +2098,7 @@ export function initWallpaper(options = {}) {
   let suspendTimer = null;
   let suspended = false;
 
-  function suspendMedia(reason) {
+  function suspendMedia() {
     if (suspended) return;
     suspended = true;
     const v = document.getElementById('agy-dynamic-video');
@@ -2126,11 +2115,13 @@ export function initWallpaper(options = {}) {
         f.contentWindow?.postMessage({ type: 'agy-wallpaper-pause' }, '*');
       } catch (_) {}
     }
+    if (sceneRendererInstance && !shouldDeferWallpaperForBoot()) {
+      try { sceneRendererInstance.pause(); } catch (_) {}
+    }
     const audio = document.getElementById('agy-dynamic-audio');
     if (audio) {
       try { audio.pause(); } catch (_) {}
     }
-    void reason;
   }
 
   function resumeMedia() {
@@ -2149,6 +2140,9 @@ export function initWallpaper(options = {}) {
         f.contentWindow?.postMessage({ type: 'agy-wallpaper-resume' }, '*');
       } catch (_) {}
     }
+    if (sceneRendererInstance && !shouldDeferWallpaperForBoot()) {
+      try { sceneRendererInstance.resume(); } catch (_) {}
+    }
     const audio = document.getElementById('agy-dynamic-audio');
     if (audio && audioEnabled) {
       const p = audio.play();
@@ -2156,28 +2150,32 @@ export function initWallpaper(options = {}) {
     }
   }
 
-  document.addEventListener('visibilitychange', () => {
+  function onMediaVisibilityChange() {
     if (isDestroyed) return;
-    if (document.visibilityState === 'hidden') {
-      suspendMedia('hidden');
+    if (document.hidden || document.visibilityState === 'hidden') {
+      suspendMedia();
     } else {
       resumeMedia();
     }
-  });
+  }
 
-  window.addEventListener('blur', () => {
+  function onMediaWindowBlur() {
     if (isDestroyed) return;
     clearTimeout(suspendTimer);
     // 轻微延迟，避免点击 DevTools / 系统弹窗造成的抖动式挂起
     suspendTimer = setTimeout(() => {
-      if (document.visibilityState === 'hidden') suspendMedia('blur');
+      if (document.visibilityState === 'hidden') suspendMedia();
     }, 1200);
-  });
+  }
 
-  window.addEventListener('focus', () => {
+  function onMediaWindowFocus() {
     clearTimeout(suspendTimer);
     resumeMedia();
-  });
+  }
+
+  document.addEventListener('visibilitychange', onMediaVisibilityChange);
+  window.addEventListener('blur', onMediaWindowBlur);
+  window.addEventListener('focus', onMediaWindowFocus);
 
   // 4. 用户提问气泡智能折叠/展开胶囊按钮与防遮挡管理 (遵照 floating_user_bubble_spec.md v1.2.0)
   function updateCollapseBtnIcon(btn, isCollapsed) {
@@ -2673,6 +2671,7 @@ export function initWallpaper(options = {}) {
       destroy: () => {
         clearTimeout(sessionSwitchTimeout);
         hideSessionLoading();
+        window.removeEventListener('resize', syncSidebarRight);
         if (containerObserver) {
           try { containerObserver.disconnect(); } catch (e) {}
           containerObserver = null;
@@ -2933,11 +2932,12 @@ export function initWallpaper(options = {}) {
   let energyDebounceTimer = null;
   function syncSceneEnergyProfile() {
     if (!sceneRendererInstance || isDestroyed) return;
-    // 开屏动画未完成前，严禁暂停，确保首帧暖机成功
-    if (window.__agyBootPlaying || !sessionStorage.getItem('__agy_booted__')) return;
+    // 仅在开屏动画真正阻塞期间跳过暂停，确保无论 bootAnimation 是否开启都能在隐藏时正常降载节能
+    if (shouldDeferWallpaperForBoot()) return;
 
     if (energyDebounceTimer) clearTimeout(energyDebounceTimer);
     energyDebounceTimer = setTimeout(() => {
+      energyDebounceTimer = null;
       if (!sceneRendererInstance || isDestroyed) return;
       if (document.hidden || (document.visibilityState && document.visibilityState === 'hidden')) {
         try { sceneRendererInstance.pause(); } catch (_) {}
@@ -3012,18 +3012,12 @@ export function initWallpaper(options = {}) {
           exitPierce();
         }
       }
-      if (isWallpaperDeferred && !shouldDeferWallpaperForBoot()) {
-        isWallpaperDeferred = false;
-      }
       mountVideo();
     },
     setVideoEnabled: (enabled, newUrl) => {
       if (isDestroyed) return;
       enableVideo = !!enabled;
       if (newUrl !== undefined) videoUrl = newUrl;
-      if (isWallpaperDeferred && !shouldDeferWallpaperForBoot()) {
-        isWallpaperDeferred = false;
-      }
       mountVideo();
     },
     // 阶段四：Live Tweak 即时热更接口——零延迟直通 GPU 与 SceneScript
@@ -3069,10 +3063,18 @@ export function initWallpaper(options = {}) {
       window.removeEventListener('keyup', onKeyUp, { capture: true });
       window.removeEventListener('blur', onWindowBlur);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      document.removeEventListener('visibilitychange', onMediaVisibilityChange);
+      document.removeEventListener('visibilitychange', syncSceneEnergyProfile);
+      window.removeEventListener('blur', onMediaWindowBlur);
+      window.removeEventListener('focus', onMediaWindowFocus);
       window.removeEventListener('pointermove', onGlobalPointerMove);
       window.removeEventListener('pointerdown', onGlobalPointerDown, { capture: true });
       window.removeEventListener('pointerup', onGlobalPointerUp, { capture: true });
       window.removeEventListener('wheel', onGlobalWheel, { capture: true });
+      if (suspendTimer) { clearTimeout(suspendTimer); suspendTimer = null; }
+      if (energyDebounceTimer) { clearTimeout(energyDebounceTimer); energyDebounceTimer = null; }
+      if (hudFadeTimer) { clearTimeout(hudFadeTimer); hudFadeTimer = null; }
+      if (videoDeferFallbackTimer) { clearTimeout(videoDeferFallbackTimer); videoDeferFallbackTimer = null; }
       if (lastPointerRaf) {
         cancelAnimationFrame(lastPointerRaf);
         lastPointerRaf = null;
@@ -3108,15 +3110,10 @@ export function initWallpaper(options = {}) {
         bubbleRafIsTimer = false;
       }
       pendingDirtyUserSteps.clear();
-      if (bootFallbackTimer) {
-        clearTimeout(bootFallbackTimer);
-        bootFallbackTimer = null;
-      }
       if (observerDebounceTimer) {
         clearTimeout(observerDebounceTimer);
         observerDebounceTimer = null;
       }
-      isWallpaperDeferred = false;
       pendingDomRehomes.length = 0;
       if (unifiedObserver) {
         try { unifiedObserver.disconnect(); } catch(e) {}

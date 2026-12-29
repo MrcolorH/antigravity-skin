@@ -98,12 +98,7 @@
 - **双模式载入**：支持「📁 挂载素材库根目录」全量索引（含 Steam 库路径自动探测）与「📄 载入单个壁纸包」，粘贴路径回车即可挂载，即时展示资产卡片（封面 / 标题 / 类型徽章 / 体积）。
 - **双色选中态**：卡片外框随用途配色——`设为动态壁纸` 为天蓝、`设为开屏动画` 为翠绿；同一张素材两者都用时呈现蓝绿渐变描边与双胶囊标记，一眼看清当前占用。
 
-### 5. 深度隔离中文化引擎
-- 内置隔离汉化引擎，智能汉化官方常用菜单、侧边栏与提示文案。
-- **代码与终端严格隔离**：采用容器级回溯检测，自动规避代码块（`<pre>`, `<code>`）、Monaco/Ace 代码编辑器与终端输出，绝不污染代码原文。
-- 汉化选项直接内嵌至外观设置卡片下方，支持一键热开关。
-
-### 6. 官方 Sidecar 伴生架构与跨平台零改包启动
+### 5. 官方 Sidecar 伴生架构与跨平台零改包启动
 - **核心功能依托官方持久化规范**：主体功能（动态视频壁纸、毛玻璃穿透、独立侧边栏控制面板、在线热更新）基于 Antigravity 官方持久化插件规范与 Sidecar 伴生守护进程运行，核心代码与用户素材独立保存在用户目录（`.gemini/config/plugins`）中。
 - **跨平台默认 100% 零改包纯净启动（`kernelInjection: false`）**：
   - **🪟 Windows 端**：默认不修改官方 `app.asar`，也不自动写入开机自愈注册脚本；自动通过 Shell API 为桌面（兼容 OneDrive 重定向桌面）、开始菜单与任务栏固定快捷方式附加 `--remote-debugging-port=0` 参数（当 `Program Files` 只读时自动创建桌面用户级 `Antigravity (Skin).lnk`）。如个人电脑仍需开屏首帧零白闪增强，可在侧边栏面板手动开启可选内核注入，并随时一键还原官方 `app.asar.bak`。
@@ -113,7 +108,7 @@
 - **原生窗口按钮永不失联**：零改包模式下完整保持官方原生窗口控件与色彩表现；可选内核注入模式下 Windows WCO 底色使用不透明保护色，开机动效期间平滑过渡。
 - **优雅退出**：客户端关闭时自动注销清理进程与端口，杜绝僵尸进程占用资源。
 
-### 7. 客户端内一键在线热更新（跨平台：Windows & macOS）
+### 6. 客户端内一键在线热更新（跨平台：Windows & macOS）
 - **免手动重复下载与安装**：在右侧 `Antigravity Skin` 面板顶部直接点击「检查更新」，自动对接 GitHub Releases 获取最新发布。
 - **真·无感热重载**：点击「立即更新」后，后台严格校验官方仓库下载地址与重定向白名单，安全流式下载并热更新插件源码，默认零改包模式下绝不触碰官方 `app.asar`。
 - **用户数据绝对安全**：白名单增量更新严格保留本地个性化配置（`config.json`）与所有自定义壁纸/开机素材，绝无被覆盖丢失的风险。
@@ -179,7 +174,7 @@
 安装生效后，请点击 Antigravity 右上角菜单 `⋮` → `插件 (Plugins)` → **`Antigravity Skin`** 打开独立侧边栏控制面板：
 
 1. 查看顶部「插件通道状态」（零改包运行中 / 可选内核注入运行中）及在线更新状态；
-2. 调节「界面与交互」（界面汉化、对话气泡样式、对话栏内嵌看板）；
+2. 调节「界面与交互」（插件与看板语言、对话气泡样式、对话栏内嵌看板）；
 3. 配置「动态壁纸」、「Wallpaper 素材库」零拷贝引用及「开机动画」效果。
 4. 此时下方将展开专属控制台：
    - **动态视频壁纸**：一键开启或关闭；
@@ -236,25 +231,25 @@ antigravity-skin/
 ├── client/                     # 客户端渲染层代码
 │   ├── index.js                # 客户端总控中心与配置桥接
 │   └── modules/
-│       ├── agy-modal.js        # 原生质感弹窗基建
-│       ├── boot-animation.js   # 视频 / 场景封面 / 代码三类全屏开机动画引擎
-│       ├── crt-theme.js        # 复古 CRT 特效模块
-│       ├── i18n-engine.js      # 智能防污染中文隔离汉化引擎（含认证页隔离）
-│       ├── media-display-modal.js # 独立参数调节面板与修饰键配置
-│       ├── wallpaper-library-ui.js # 外部素材库资产中心（卡片网格 / 筛选 / 双向应用）
-│       └── wallpaper.js        # 多形态壁纸渲染器（video / web iframe / scene）与毛玻璃
+│       ├── boot-animation.js   # 视频 / 代码全屏开机动画引擎与本地 Blob 媒体缓存
+│       └── wallpaper.js        # 多形态壁纸渲染器（video / web iframe / scene）与按键穿透网桥
 │   └── styles/
-│       ├── crt-theme.css       # 复古扫描线样式
 │       └── glass-theme.css     # 深度毛玻璃与窗口穿透核心样式
 ├── sidecars/
 │   ├── panel/                  # Antigravity Skin 独立侧边栏控制面板（WebView / Sidecar UI）
 │   └── skin-engine/
 │       ├── sidecar.json        # 官方 Sidecar 服务声明配置
-│       ├── main.mjs            # 守护进程（流媒体 Range 服务 + CDP 注入 + 零改包状态机）
-│       ├── scene-pkg.mjs       # PKG 解包与 Scene 数据流驱动
+│       ├── main.mjs            # HTTP 路由入口与热重载守护
+│       ├── config.mjs          # 配置归一化、路径授权白名单与功能激活态判定
+│       ├── host-bridge.mjs     # 宿主 ASAR 补丁哨兵、macOS 签名校验与启动器交接
+│       ├── media-assets.mjs    # 视频/脚本素材 CRUD、FastStart 优化与 Range 流媒体伺服
+│       ├── cdp-manager.mjs     # 事件驱动 CDP 注入、健康自愈与按需 WebWallGL 补注
+│       ├── updater.mjs         # GitHub Release 检查与严格白名单安全热更新
+│       ├── scene-pkg.mjs       # PKG 解包、TEX 解码与 Scene 海报提取
 │       ├── wallpaper-library.mjs # 外部素材库解析引擎（project.json / 缓存 / 静态伺服）
 │       └── vendor/             # 场景渲染三方依赖 (WebWallGL)
 ├── scripts/                    # 部署、运维与发布管理脚本
+│   ├── host-lifecycle.mjs      # 跨平台宿主进程检测、关闭、拉起与 RPC 状态共享模块
 │   ├── hot-sync.mjs            # 源码文件变动实时监听与自动热同步
 │   ├── install.mjs             # 跨平台纯净白名单部署、快捷方式/mac启动器与 RPC 注册
 │   ├── pack.mjs                # 一键构建 GitHub Release 压缩包脚本
@@ -288,7 +283,7 @@ antigravity-skin/
 
 非常欢迎大家体验使用并提供宝贵的意见与灵感！
 - **遇到问题或有优化建议**：欢迎前往 [Issues](https://github.com/MrcolorH/antigravity-skin/issues) 提交反馈，我们会持续快速跟进与迭代优化；
-- **参与开发与特性贡献**：热烈欢迎大家多多提交 [Pull Requests (PR)](https://github.com/MrcolorH/antigravity-skin/pulls)！无论是动效素材扩展、毛玻璃细节打磨、隔离汉化词条补充还是性能优化，期待与大家一同共建更好看、更好用的 Antigravity！
+- **参与开发与特性贡献**：热烈欢迎大家多多提交 [Pull Requests (PR)](https://github.com/MrcolorH/antigravity-skin/pulls)！无论是动效素材扩展、毛玻璃细节打磨还是性能优化，期待与大家一同共建更好看、更好用的 Antigravity！
 
 ---
 

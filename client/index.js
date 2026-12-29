@@ -16,7 +16,6 @@
       },
       themeStyles: false,
       chatStyleMode: 'bubble',
-      crtScanlines: false,
       chineseLocalization: true,
       dynamicWallpaper: {
         enabled: false,
@@ -32,7 +31,6 @@
 
   // 状态句柄与壁纸状态缓存（跨热重载/复用上下文共享，防止重复初始化撕裂视频管线）
   let wallpaperHandle = window.__agyWallpaperInstance || null;
-  let crtHandle = null;
   let lastWallpaperState = {
     isCustomTheme: undefined,
     isVideoOn: undefined,
@@ -72,6 +70,7 @@
   function isWallpaperSkinActive(cfg) {
     if (!cfg || cfg.enabled === false) return false;
     const f = cfg.features || {};
+    if (f.themeStyles === false) return false;
     const dw = f.dynamicWallpaper || {};
     return dw.enabled === true && hasValidWallpaperSource(dw);
   }
@@ -79,7 +78,7 @@
   function isBootActiveEffective(cfg) {
     if (!cfg || cfg.enabled === false) return false;
     const f = cfg.features || {};
-    return f.bootAnimation === true;
+    return f.themeStyles !== false && f.bootAnimation === true;
   }
 
   window.__agyHasValidWallpaperSource = hasValidWallpaperSource;
@@ -558,19 +557,22 @@
   // 调试入口：控制台执行 window.__agyContrastGuard() 可立即重算
   try { window.__agyContrastGuard = () => { runContrastGuard(); return 'done'; }; } catch (_) {}
 
+  function applyFallbackLuminance() {
+    const isDark = nativeThemeIsDark();
+    applyLuminanceClass(isDark);
+    applyTopbarTone(null, false);
+    const fallbackLum = isDark ? '0.040' : '0.960';
+    try {
+      document.documentElement.dataset.agyWallpaperLum = fallbackLum;
+      document.documentElement.dataset.agyLumProfile = new Array(8).fill(fallbackLum).join(',');
+    } catch (_) {}
+    resetContrastGuard();
+  }
+
   function detectWallpaperLuminance(dw, mediaOn) {
     try {
       if (!mediaOn) {
-        // 无壁纸（纯毛玻璃/纯色背景）时，直接严格遵从原生主题
-        const isDark = nativeThemeIsDark();
-        applyLuminanceClass(isDark);
-        applyTopbarTone(null, false);
-        const fallbackLum = isDark ? '0.040' : '0.960';
-        try {
-          document.documentElement.dataset.agyWallpaperLum = fallbackLum;
-          document.documentElement.dataset.agyLumProfile = new Array(8).fill(fallbackLum).join(',');
-        } catch (_) {}
-        resetContrastGuard();
+        applyFallbackLuminance();
         return;
       }
 
@@ -579,15 +581,7 @@
 
       // 视频壁纸通常没有封面图，退回原生主题判断
       if (!folder || !preview) {
-        const isDark = nativeThemeIsDark();
-        applyLuminanceClass(isDark);
-        applyTopbarTone(null, false);
-        const fallbackLum = isDark ? '0.040' : '0.960';
-        try {
-          document.documentElement.dataset.agyWallpaperLum = fallbackLum;
-          document.documentElement.dataset.agyLumProfile = new Array(8).fill(fallbackLum).join(',');
-        } catch (_) {}
-        resetContrastGuard();
+        applyFallbackLuminance();
         return;
       }
 
@@ -607,24 +601,16 @@
           ctx.drawImage(img, 0, 0, N, N);
           const data = ctx.getImageData(0, 0, N, N).data;
 
-          // 按 WCAG 定义计算真实相对亮度（sRGB → 线性光照），而不是 gamma 空间的粗略加权
-          const toLinear = (v) => {
-            const c = v / 255;
-            return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-          };
           let sum = 0;
           let count = 0;
           let topSum = 0;
           let topCount = 0;
-          // 顶部条带 = 图像最上方 9%（对应标题栏 0~35px 区域，按 cover 裁切近似）
           const topRows = Math.max(1, Math.round(N * 0.09));
-          // 纵向亮度剖面：把画面横向切成 8 条，供「局部对比度判定」使用
-          // （同一张壁纸「整体偏亮」但顶部/底部可能几乎纯黑，只看全局平均值会误判）
           const STRIPS = 8;
           const stripSum = new Array(STRIPS).fill(0);
           const stripCnt = new Array(STRIPS).fill(0);
           for (let i = 0; i < data.length; i += 4) {
-            const l = 0.2126 * toLinear(data[i]) + 0.7152 * toLinear(data[i + 1]) + 0.0722 * toLinear(data[i + 2]);
+            const l = cgRelLum(data[i], data[i + 1], data[i + 2]);
             sum += l;
             count++;
             const y = ((i / 4) / N) | 0;
@@ -635,7 +621,6 @@
           }
           const lum = count ? sum / count : (nativeThemeIsDark() ? 0.04 : 0.96);
           const topLum = topCount ? topSum / topCount : lum;
-          // 阈值 0.28 稳健判定：深色走「深色玻璃 + 白字」，浅色走「浅色玻璃 + 深字」
           applyLuminanceClass(lum < 0.28);
           applyTopbarTone(topLum, true);
           try {
@@ -645,30 +630,11 @@
               .join(',');
           } catch (_) {}
         } catch (_) {
-          // 画布被污染等异常：退回原生主题
-          const isDark = nativeThemeIsDark();
-          applyLuminanceClass(isDark);
-          applyTopbarTone(null, false);
-          const fallbackLum = isDark ? '0.040' : '0.960';
-          try {
-            document.documentElement.dataset.agyWallpaperLum = fallbackLum;
-            document.documentElement.dataset.agyLumProfile = new Array(8).fill(fallbackLum).join(',');
-          } catch (_) {}
-          resetContrastGuard();
+          applyFallbackLuminance();
         }
       };
       img.onerror = () => {
-        if (seq === luminanceProbeSeq) {
-          const isDark = nativeThemeIsDark();
-          applyLuminanceClass(isDark);
-          applyTopbarTone(null, false);
-          const fallbackLum = isDark ? '0.040' : '0.960';
-          try {
-            document.documentElement.dataset.agyWallpaperLum = fallbackLum;
-            document.documentElement.dataset.agyLumProfile = new Array(8).fill(fallbackLum).join(',');
-          } catch (_) {}
-          resetContrastGuard();
-        }
+        if (seq === luminanceProbeSeq) applyFallbackLuminance();
       };
       if (typeof window !== 'undefined' && typeof window.__agyResolveBlobMediaUrl === 'function') {
         window.__agyResolveBlobMediaUrl(url).then((resolved) => {
@@ -924,27 +890,6 @@
         }
       } catch (err) {}
     }
-
-    // B. CRT 扫描线清理（已停用）
-    if (crtHandle) {
-      try { crtHandle.destroy(); } catch(e) {}
-      crtHandle = null;
-    }
-    try {
-      const crtEl = document.getElementById('agy-550c-theme');
-      if (crtEl) crtEl.remove();
-    } catch(e) {}
-
-    // C. 语言切换（仅当有效目标语言发生变化时才调用，避免 applyFeatures 频繁触发全树扫描）
-    try {
-      const targetLang = f.chineseLocalization === false ? 'en' : (f.language || 'zh-CN');
-      if (window.__agyI18n && typeof window.__agyI18n.setLanguage === 'function') {
-        const currentLang = typeof window.__agyI18n.getLanguage === 'function' ? window.__agyI18n.getLanguage() : null;
-        if (currentLang !== targetLang) {
-          window.__agyI18n.setLanguage(targetLang);
-        }
-      }
-    } catch(e) {}
   }
 
   window.__agyApplyFeatures = applyFeatures;
@@ -981,7 +926,7 @@
       window.__agyDashboardSettingsHandle = null;
       window.__agyDashboardSettingsFn = null;
       document.querySelectorAll(
-        '#agy-integrated-lang-row, #agy-integrated-custom-switch-row, #agy-integrated-custom-options, #agy-dashboard-settings-card, #agy-dashboard-settings-style'
+        '#agy-integrated-lang-row, #agy-integrated-custom-switch-row, #agy-integrated-custom-options, #agy-dashboard-settings-card, #agy-dashboard-settings-style, #agy-550c-theme'
       ).forEach(el => el.remove());
     } catch (_) {}
   }
@@ -1000,7 +945,7 @@
     }
   };
 
-  // 兜底同步：当设置弹窗打开或窗口重新聚焦时，从 sidecar 拉取一次最新配置（防止 CDP 未连接时双端不同步）
+  // 兜底同步：当窗口重新聚焦或定期保活时，从 sidecar 拉取最新配置（只绑定一次，防热重载泄漏定时器）
   let lastPullAt = 0;
   function pullConfigFromEngine() {
     const now = Date.now();
@@ -1016,14 +961,6 @@
         })
         .catch(() => {});
     } catch (_) {}
-  }
-  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-    window.addEventListener('focus', pullConfigFromEngine);
-    const syncTimer = setInterval(() => {
-      if (document.hidden) return;
-      pullConfigFromEngine();
-    }, 1500);
-    if (syncTimer && typeof syncTimer.unref === 'function') syncTimer.unref();
   }
 
   // 核心时序防护：仅在已播放、总开关关闭或用户已在工作区产生实质输入时跳过开机动画
@@ -1124,6 +1061,16 @@
     return;
   }
   window.__AG_SKIN_ATTACHED__ = true;
+
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function' && !window.__agyConfigSyncBound) {
+    window.__agyConfigSyncBound = true;
+    window.addEventListener('focus', pullConfigFromEngine);
+    const syncTimer = setInterval(() => {
+      if (document.hidden) return;
+      pullConfigFromEngine();
+    }, 1500);
+    if (syncTimer && typeof syncTimer.unref === 'function') syncTimer.unref();
+  }
 
   console.log('[Antigravity Skin] Initializing custom theme and skin...');
   if (isWallpaperSkinActive(currentConfig)) {

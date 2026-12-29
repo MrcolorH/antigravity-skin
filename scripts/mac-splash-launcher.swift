@@ -1,27 +1,50 @@
 import AppKit
+import ApplicationServices
 import CoreGraphics
 import Darwin
 import Foundation
 import WebKit
+
+// Fast CLI helpers invoked strictly on explicit user action from Sidecar panel (never during normal startup)
+if CommandLine.arguments.contains("--check-accessibility") {
+  let trusted = AXIsProcessTrusted()
+  print("{\"trusted\":\(trusted ? "true" : "false")}")
+  exit(0)
+}
+if CommandLine.arguments.contains("--request-accessibility") {
+  let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+  let trusted = AXIsProcessTrustedWithOptions(opts)
+  if !trusted, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+    NSWorkspace.shared.open(url)
+  }
+  print("{\"trusted\":\(trusted ? "true" : "false"),\"prompted\":true}")
+  exit(0)
+}
 
 struct LauncherConfig: Decodable {
   let realAppPath: String
   let pluginRoot: String?
 }
 
-final class SplashWindow: NSWindow {
+final class SplashWindow: NSPanel {
   override var canBecomeKey: Bool { true }
-  override var canBecomeMain: Bool { true }
+  override var canBecomeMain: Bool { false }
 
+  var allowsDirectDrag = false
   var isPointInInteractiveControl: ((NSPoint) -> Bool)?
   var onPointerDown: ((Bool) -> Void)?
   var onPointerUp: ((Bool) -> Void)?
+  var onDirectDragMove: ((NSRect) -> Void)?
+  var onDirectDragEnd: ((NSRect) -> Void)?
   var isReadyForClickDismiss: (() -> Bool)?
   var onReadyClickDismiss: (() -> Void)?
+  var onWaitingClickFeedback: (() -> Void)?
   var onKeyCommand: ((NSEvent) -> Bool)?
 
   private var isTrackingBackgroundPress = false
+  private var isDirectDragging = false
   private var mouseDownScreenLoc: NSPoint = .zero
+  private var dragStartOrigin: NSPoint = .zero
 
   override func sendEvent(_ event: NSEvent) {
     switch event.type {
@@ -30,16 +53,37 @@ final class SplashWindow: NSWindow {
       onPointerDown?(inPill)
       if inPill {
         isTrackingBackgroundPress = false
+        isDirectDragging = false
         super.sendEvent(event)
         return
       }
       isTrackingBackgroundPress = true
+      isDirectDragging = false
       mouseDownScreenLoc = NSEvent.mouseLocation
+      dragStartOrigin = self.frame.origin
       return
 
     case .leftMouseDragged:
       if !isTrackingBackgroundPress {
         super.sendEvent(event)
+        return
+      }
+      if allowsDirectDrag {
+        let cur = NSEvent.mouseLocation
+        let dx = cur.x - mouseDownScreenLoc.x
+        let dy = cur.y - mouseDownScreenLoc.y
+        if !isDirectDragging && (abs(dx) >= 4.0 || abs(dy) >= 4.0) {
+          isDirectDragging = true
+        }
+        if isDirectDragging {
+          var nextOrigin = NSPoint(x: dragStartOrigin.x + dx, y: dragStartOrigin.y + dy)
+          if let scr = NSScreen.screens.first(where: { $0.frame.contains(cur) }) ?? NSScreen.screens.first {
+            let maxAllowedY = scr.visibleFrame.maxY - self.frame.height
+            if nextOrigin.y > maxAllowedY { nextOrigin.y = maxAllowedY }
+          }
+          self.setFrameOrigin(nextOrigin)
+          onDirectDragMove?(self.frame)
+        }
       }
       return
 
@@ -50,11 +94,21 @@ final class SplashWindow: NSWindow {
         return
       }
       isTrackingBackgroundPress = false
+      let wasDragging = isDirectDragging
+      isDirectDragging = false
+      if wasDragging {
+        onDirectDragEnd?(self.frame)
+        onPointerUp?(false)
+        return
+      }
       let cur = NSEvent.mouseLocation
       let moved = abs(cur.x - mouseDownScreenLoc.x) >= 6.0 || abs(cur.y - mouseDownScreenLoc.y) >= 6.0
-      if !moved && isReadyForClickDismiss?() == true {
-        onReadyClickDismiss?()
-        return
+      if !moved {
+        if isReadyForClickDismiss?() == true {
+          onReadyClickDismiss?()
+          return
+        }
+        onWaitingClickFeedback?()
       }
       onPointerUp?(false)
       return
@@ -98,6 +152,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
   private let edgePadding: CGFloat = 0.0
   private let agentBundleId = "com.antigravity-skin.agent"
   private let realBundleId = "com.google.antigravity"
+  // Level +1 above normal windows (0), strictly below .floating (3) / Spotlight / Raycast / menus:
+  // prevents Antigravity's white loading window from ever flashing above the splash while frontmost.
+  private let splashActiveLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.normalWindow)) + 1)
 
   private var hasSeenRealWindow = false
   private var missingRealWindowSince: Date?
@@ -112,6 +169,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
   private var lastTuckToRealAt = Date.distantPast
   private var pillRectInWebView: NSRect?
   private var latestRealWindowNumber: Int?
+  private var globalMouseMonitor: Any?
+  private var isPassthroughPointerDown = false
+  private var passthroughDownScreenLoc: NSPoint = .zero
+  private var passthroughDownWindowOrigin: NSPoint = .zero
+  private var dragRealMoved = false
+  private var dragMouseToOriginOffset: NSPoint = .zero
+  private var lastDragMoveAt = Date.distantPast
+  private var lastPressedLeftButton = false
+
+  // Route A: early direct CDP pre-injector (connects at T~0.3s before skin-engine spawns)
+  private var earlyCdpTimer: Timer?
+  private var earlyCdpSockets: [String: URLSessionWebSocketTask] = [:]
+  private var earlyCdpTargetUrls: [String: String] = [:]
+  private var earlyCdpInjectedTargets = Set<String>()
+  private var earlyCdpFetching = false
+  private var earlyCdpMsgId = 1
+
+  // Route B: opt-in single-window direct drag synced via Accessibility (strictly gated on config + trust)
+  private var isSeamlessSingleWindowMode = false
+  private var isDirectDraggingSplash = false
+  private var directDragReleasedAt = Date.distantPast
+  private var axDesiredAppKitOrigin: NSPoint?
+  private let axQueue = DispatchQueue(label: "com.antigravity-skin.ax-drag", qos: .userInteractive)
+  private var axMoveInFlight = false
+  private var axPendingMove: (pid: pid_t, cgPoint: CGPoint)?
 
   private var homeDir: String { NSHomeDirectory() }
 
@@ -243,11 +325,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
   }
 
   private var isInRelaunchHandoff: Bool {
-    isRelaunching && !hasRelaunchedAppActivated && Date().timeIntervalSince(relaunchStartedAt) < 2.0
-  }
-
-  private func isInStartupLock(isOtherAppFront: Bool) -> Bool {
-    !isOtherAppFront && Date().timeIntervalSince(startedAt) < 2.5
+    isRelaunching && !hasRelaunchedAppActivated && Date().timeIntervalSince(relaunchStartedAt) < 4.5
   }
 
   private func resetSplashSessionState() {
@@ -257,6 +335,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     syncTimer = nil
     fallbackTimer?.invalidate()
     fallbackTimer = nil
+    teardownEarlyCdpBridge(restoreClient: false)
+    uninstallGlobalMouseMonitor()
     isReadySignaled = false
     isDismissing = false
     hasSeenRealWindow = false
@@ -273,8 +353,416 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     lastTuckToRealAt = Date.distantPast
     pillRectInWebView = nil
     latestRealWindowNumber = nil
+    isPassthroughPointerDown = false
+    passthroughDownScreenLoc = .zero
+    passthroughDownWindowOrigin = .zero
+    dragRealMoved = false
+    dragMouseToOriginOffset = .zero
+    lastDragMoveAt = Date.distantPast
+    lastPressedLeftButton = false
+    isSeamlessSingleWindowMode = false
+    isDirectDraggingSplash = false
+    directDragReleasedAt = Date.distantPast
+    axDesiredAppKitOrigin = nil
+    axQueue.async { [weak self] in self?.axPendingMove = nil }
     launchToken = UUID().uuidString
     startedAt = Date()
+  }
+
+  // MARK: - Route B Opt-in Accessibility Window Sync (only called when macSplashSeamlessDrag && AXIsProcessTrusted)
+  private func scheduleAxMoveRealWindow(appKitFrame: NSRect) {
+    guard isSeamlessSingleWindowMode else { return }
+    guard let primary = NSScreen.screens.first else { return }
+    let realApp = (launchedApp != nil && !(launchedApp?.isTerminated ?? true))
+      ? launchedApp
+      : runningRealAntigravity()
+    guard let pid = realApp?.processIdentifier, pid > 0 else { return }
+    let primaryMaxY = primary.frame.origin.y + primary.frame.height
+    let cgPt = CGPoint(x: round(appKitFrame.origin.x), y: round(primaryMaxY - appKitFrame.origin.y - appKitFrame.height))
+
+    axQueue.async { [weak self] in
+      guard let self = self else { return }
+      self.axPendingMove = (pid, cgPt)
+      if self.axMoveInFlight { return }
+      self.drainAxMoveQueue()
+    }
+  }
+
+  private func drainAxMoveQueue() {
+    guard let next = axPendingMove else {
+      axMoveInFlight = false
+      return
+    }
+    axPendingMove = nil
+    axMoveInFlight = true
+    applyAxMoveSync(pid: next.pid, cgPoint: next.cgPoint)
+    axQueue.async { [weak self] in
+      self?.drainAxMoveQueue()
+    }
+  }
+
+  private func applyAxMoveSync(pid: pid_t, cgPoint: CGPoint) {
+    let appElem = AXUIElementCreateApplication(pid)
+    var winRef: CFTypeRef?
+    let err = AXUIElementCopyAttributeValue(appElem, kAXWindowsAttribute as CFString, &winRef)
+    guard err == .success, let windows = winRef as? [AXUIElement], !windows.isEmpty else { return }
+
+    var bestWin: AXUIElement = windows[0]
+    var bestArea: CGFloat = -1
+    for w in windows {
+      var sizeVal: CFTypeRef?
+      if AXUIElementCopyAttributeValue(w, kAXSizeAttribute as CFString, &sizeVal) == .success,
+         let sv = sizeVal, CFGetTypeID(sv) == AXValueGetTypeID() {
+        var sz = CGSize.zero
+        if AXValueGetValue(sv as! AXValue, .cgSize, &sz) {
+          let area = sz.width * sz.height
+          if area > bestArea {
+            bestArea = area
+            bestWin = w
+          }
+        }
+      }
+    }
+
+    var pt = cgPoint
+    if let posVal = AXValueCreate(.cgPoint, &pt) {
+      AXUIElementSetAttributeValue(bestWin, kAXPositionAttribute as CFString, posVal)
+    }
+  }
+
+  // MARK: - Route A Early Direct CDP Pre-Injector (eliminates 1.5s white/undraggable wait before skin-engine spawns)
+  private func isEligibleEarlyCdpTarget(url: String, type: String) -> Bool {
+    guard type == "page" else { return false }
+    let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty { return false }
+    let lower = trimmed.lowercased()
+    for blocked in ["devtools://", "vscode-webview://", "chrome-extension://", "plugin://", "about:", "blob:", "provisionsplash", "/webview/", "localhost"] {
+      if lower.contains(blocked) { return false }
+    }
+    for authTok in ["/oauth", "/auth", "/login", "/signin", "/callback", "/sso"] {
+      if lower.contains(authTok) { return false }
+    }
+    return lower.hasPrefix("data:") || lower.hasPrefix("https://127.0.0.1:") || lower.hasPrefix("http://127.0.0.1:")
+  }
+
+  private func buildEarlyDragProxyJs(isDataPage: Bool) -> String {
+    let bg = isBootAnimationMode ? "#000000" : "transparent"
+    let port = activeSkinEnginePort()
+    let dataPatch = (isDataPage && isBootAnimationMode)
+      ? "try{document.documentElement.style.background='#000000';if(document.body)document.body.style.background='#000000';const l=document.querySelector('.logo')||document.querySelector('svg');if(l)l.remove();}catch(_){}"
+      : ""
+    return """
+    (() => {
+      try {
+        \(dataPatch)
+        const rm = () => {
+          try {
+            window.__agyHostOverlayActive = false;
+            if (window.__agyMacDragProxyTimer) { clearInterval(window.__agyMacDragProxyTimer); window.__agyMacDragProxyTimer = null; }
+            const el = document.getElementById('agy-mac-drag-proxy');
+            if (el) el.remove();
+          } catch (_) {}
+        };
+        window.__agyRemoveMacDragProxy = rm;
+        const mount = () => {
+          const ex = document.getElementById('agy-mac-drag-proxy');
+          if (ex) { ex.style.background = '\(bg)'; return; }
+          const parent = document.body || document.documentElement;
+          if (!parent) return;
+          const d = document.createElement('div');
+          d.id = 'agy-mac-drag-proxy';
+          d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;-webkit-app-region:drag;app-region:drag;background:\(bg);user-select:none;-webkit-user-select:none;';
+          parent.appendChild(d);
+        };
+        mount();
+        if (!document.body) {
+          document.addEventListener('DOMContentLoaded', () => {
+            const el = document.getElementById('agy-mac-drag-proxy');
+            if (el && document.body && el.parentElement !== document.body) document.body.appendChild(el);
+            else if (window.__agyMacDragProxyTimer) mount();
+          }, { once: true });
+        }
+        if (!window.__agyMacDragProxyTimer) {
+          window.__agyMacDragProxyTimer = setInterval(async () => {
+            try {
+              const r = await fetch('http://127.0.0.1:\(port)/api/launcher/splash-active', { cache: 'no-store' });
+              if (!r.ok) return;
+              const j = await r.json();
+              if (!j || j.active !== true) rm();
+            } catch (_) {}
+          }, 1200);
+        }
+      } catch (_) {}
+    })()
+    """
+  }
+
+  private func sendEarlyCdp(_ task: URLSessionWebSocketTask, method: String, params: [String: Any] = [:]) {
+    let callId = earlyCdpMsgId
+    earlyCdpMsgId += 1
+    let payload: [String: Any] = ["id": callId, "method": method, "params": params]
+    guard let data = try? JSONSerialization.data(withJSONObject: payload),
+          let str = String(data: data, encoding: .utf8) else { return }
+    task.send(.string(str)) { _ in }
+  }
+
+  private func pumpEarlyCdpReceive(_ task: URLSessionWebSocketTask, targetId: String) {
+    task.receive { [weak self] result in
+      guard let self = self else { return }
+      switch result {
+      case .success:
+        DispatchQueue.main.async {
+          if self.earlyCdpSockets[targetId] === task && !self.isDismissing {
+            self.pumpEarlyCdpReceive(task, targetId: targetId)
+          }
+        }
+      case .failure:
+        DispatchQueue.main.async {
+          if self.earlyCdpSockets[targetId] === task {
+            self.earlyCdpSockets.removeValue(forKey: targetId)
+          }
+        }
+      }
+    }
+  }
+
+  private func attachEarlyCdpTarget(id: String, wsUrlStr: String, pageUrl: String) {
+    guard !isDismissing, earlyCdpSockets[id] == nil, let wsURL = URL(string: wsUrlStr) else { return }
+    earlyCdpInjectedTargets.insert(id)
+    earlyCdpTargetUrls[id] = pageUrl
+    let task = URLSession.shared.webSocketTask(with: wsURL)
+    earlyCdpSockets[id] = task
+    task.resume()
+    pumpEarlyCdpReceive(task, targetId: id)
+
+    let isDataPage = pageUrl.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("data:")
+    let js = buildEarlyDragProxyJs(isDataPage: isDataPage)
+    if isBootAnimationMode {
+      sendEarlyCdp(task, method: "Emulation.setDefaultBackgroundColorOverride", params: ["color": ["r": 0, "g": 0, "b": 0, "a": 1]])
+    }
+    sendEarlyCdp(task, method: "Runtime.evaluate", params: ["expression": js])
+  }
+
+  private func pollEarlyCdpTargets() {
+    guard !isDismissing, !earlyCdpFetching else { return }
+    guard let attrs = try? FileManager.default.attributesOfItem(atPath: devToolsPortPath),
+          let mtime = attrs[.modificationDate] as? Date,
+          mtime >= startedAt.addingTimeInterval(-1.5),
+          let raw = try? String(contentsOfFile: devToolsPortPath, encoding: .utf8),
+          let firstLine = raw.components(separatedBy: .newlines).first?.trimmingCharacters(in: .whitespacesAndNewlines),
+          let port = Int(firstLine), port > 0 && port <= 65535,
+          let listURL = URL(string: "http://127.0.0.1:\(port)/json/list") else {
+      return
+    }
+
+    earlyCdpFetching = true
+    var req = URLRequest(url: listURL, timeoutInterval: 0.25)
+    req.cachePolicy = .reloadIgnoringLocalCacheData
+    URLSession.shared.dataTask(with: req) { [weak self] data, _, _ in
+      DispatchQueue.main.async {
+        guard let self = self else { return }
+        self.earlyCdpFetching = false
+        guard !self.isDismissing, let data = data,
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
+        for item in arr {
+          let tid = (item["id"] as? String) ?? ""
+          let type = (item["type"] as? String) ?? ""
+          let pageUrl = (item["url"] as? String) ?? ""
+          let wsUrl = (item["webSocketDebuggerUrl"] as? String) ?? ""
+          if tid.isEmpty || wsUrl.isEmpty { continue }
+          if !wsUrl.hasPrefix("ws://127.0.0.1:\(port)/") { continue }
+          if !self.isEligibleEarlyCdpTarget(url: pageUrl, type: type) { continue }
+          if !self.earlyCdpInjectedTargets.contains(tid) {
+            self.attachEarlyCdpTarget(id: tid, wsUrlStr: wsUrl, pageUrl: pageUrl)
+          } else if self.earlyCdpTargetUrls[tid] != pageUrl, let existingTask = self.earlyCdpSockets[tid] {
+            // Target navigated (e.g. data: loading screen -> workbench URL): re-inject black backing & drag proxy immediately
+            self.earlyCdpTargetUrls[tid] = pageUrl
+            let isData = pageUrl.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("data:")
+            if self.isBootAnimationMode {
+              self.sendEarlyCdp(existingTask, method: "Emulation.setDefaultBackgroundColorOverride", params: ["color": ["r": 0, "g": 0, "b": 0, "a": 1]])
+            }
+            self.sendEarlyCdp(existingTask, method: "Runtime.evaluate", params: ["expression": self.buildEarlyDragProxyJs(isDataPage: isData)])
+          }
+        }
+      }
+    }.resume()
+  }
+
+  private func startEarlyCdpBridge() {
+    earlyCdpTimer?.invalidate()
+    let t = Timer(timeInterval: 0.045, repeats: true) { [weak self] _ in
+      self?.pollEarlyCdpTargets()
+    }
+    RunLoop.main.add(t, forMode: .common)
+    earlyCdpTimer = t
+    pollEarlyCdpTargets()
+  }
+
+  private func teardownEarlyCdpBridge(restoreClient: Bool) {
+    earlyCdpTimer?.invalidate()
+    earlyCdpTimer = nil
+    earlyCdpFetching = false
+    let sockets = Array(earlyCdpSockets.values)
+    earlyCdpSockets.removeAll()
+    earlyCdpTargetUrls.removeAll()
+    earlyCdpInjectedTargets.removeAll()
+    guard !sockets.isEmpty else { return }
+
+    if restoreClient {
+      let removeJs = "try{window.__agyRemoveMacDragProxy&&window.__agyRemoveMacDragProxy();const el=document.getElementById('agy-mac-drag-proxy');if(el)el.remove();}catch(_){}"
+      for task in sockets {
+        sendEarlyCdp(task, method: "Emulation.setDefaultBackgroundColorOverride", params: [:])
+        sendEarlyCdp(task, method: "Runtime.evaluate", params: ["expression": removeJs])
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+        for task in sockets {
+          task.cancel(with: .normalClosure, reason: nil)
+        }
+      }
+    } else {
+      for task in sockets {
+        task.cancel(with: .normalClosure, reason: nil)
+      }
+    }
+  }
+
+  private func setWindowLevelSafely(_ win: NSWindow, to targetLevel: NSWindow.Level, relativeTo realWinId: Int? = nil) {
+    if win.level != targetLevel {
+      win.level = targetLevel
+      if targetLevel == .normal, let rid = realWinId ?? latestRealWindowNumber {
+        win.order(.above, relativeTo: rid)
+      }
+    }
+  }
+
+  private func shakeStatusPill() {
+    guard isBootAnimationMode, !isDismissing else { return }
+    webView?.evaluateJavaScript("window.__agySplashShakePill && window.__agySplashShakePill();", completionHandler: nil)
+  }
+
+  private func isScreenPointInProtectedControl(_ screenPt: NSPoint, win: NSWindow) -> Bool {
+    let frame = win.frame
+    guard frame.contains(screenPt) else { return false }
+    let localPt = NSPoint(x: screenPt.x - frame.origin.x, y: screenPt.y - frame.origin.y)
+    // Protect macOS top-left traffic lights so drag/click pass-through never closes or minimizes Antigravity.
+    if localPt.x < 96.0 && localPt.y > frame.height - 48.0 {
+      return true
+    }
+    if let pill = pillRectInWebView, pill.insetBy(dx: -4.0, dy: -4.0).contains(localPt) {
+      return true
+    }
+    if isBootAnimationMode && pillRectInWebView == nil {
+      let fallbackRect = NSRect(x: max(0, frame.width - 260), y: 0, width: 260, height: 84)
+      if fallbackRect.contains(localPt) { return true }
+    }
+    return false
+  }
+
+  private func updateMousePassthrough(win: NSWindow, isOtherAppFront: Bool) {
+    if isSeamlessSingleWindowMode {
+      if win.ignoresMouseEvents { win.ignoresMouseEvents = false }
+      return
+    }
+    let canPassthrough = !isDismissing
+      && hasSeenRealWindow
+      && !isOtherAppFront
+      && !isRealAppHidden
+      && !isMinimizedByUser
+      && win.isVisible
+      && win.level == splashActiveLevel
+
+    if !canPassthrough {
+      if win.ignoresMouseEvents { win.ignoresMouseEvents = false }
+      return
+    }
+    if isPassthroughPointerDown {
+      if !win.ignoresMouseEvents { win.ignoresMouseEvents = true }
+      return
+    }
+    let shouldIgnore = !isScreenPointInProtectedControl(NSEvent.mouseLocation, win: win)
+    if win.ignoresMouseEvents != shouldIgnore {
+      win.ignoresMouseEvents = shouldIgnore
+    }
+  }
+
+  private func handlePassthroughMouseDown(at screenPt: NSPoint) {
+    guard !isDismissing, let win = window, win.isVisible, win.ignoresMouseEvents else { return }
+    guard win.frame.contains(screenPt), !isScreenPointInProtectedControl(screenPt, win: win) else { return }
+    isPassthroughPointerDown = true
+    passthroughDownScreenLoc = screenPt
+    passthroughDownWindowOrigin = win.frame.origin
+    dragRealMoved = false
+    dragMouseToOriginOffset = NSPoint(x: win.frame.origin.x - screenPt.x, y: win.frame.origin.y - screenPt.y)
+    lastDragMoveAt = Date.distantPast
+  }
+
+  private func handlePassthroughMouseDragged(at screenPt: NSPoint) {
+    guard isPassthroughPointerDown, !isDismissing, let win = window, win.isVisible else { return }
+    lastDragMoveAt = Date()
+    if !dragRealMoved {
+      // Immediately query WindowServer to lock onto the exact moment realWindow starts dragging
+      syncWindowToRealAntigravity()
+      return
+    }
+    var nextOrigin = NSPoint(
+      x: screenPt.x + dragMouseToOriginOffset.x,
+      y: screenPt.y + dragMouseToOriginOffset.y
+    )
+    if let scr = NSScreen.screens.first(where: { $0.frame.contains(screenPt) }) ?? NSScreen.screens.first {
+      let maxAllowedY = scr.visibleFrame.maxY - win.frame.height
+      if nextOrigin.y > maxAllowedY {
+        nextOrigin.y = maxAllowedY
+      }
+    }
+    let cur = win.frame.origin
+    if abs(cur.x - nextOrigin.x) > 0.25 || abs(cur.y - nextOrigin.y) > 0.25 {
+      win.setFrameOrigin(nextOrigin)
+    }
+  }
+
+  private func handlePassthroughMouseUp(at screenPt: NSPoint) {
+    guard isPassthroughPointerDown else { return }
+    let wasDraggingReal = dragRealMoved
+    isPassthroughPointerDown = false
+    dragRealMoved = false
+    guard !isDismissing, let win = window, win.isVisible else { return }
+    let moved = abs(screenPt.x - passthroughDownScreenLoc.x) >= 6.0 || abs(screenPt.y - passthroughDownScreenLoc.y) >= 6.0
+    if !moved && !wasDraggingReal && win.frame.contains(screenPt) {
+      if isReadySignaled {
+        dismissSplashAndRevealApp(activateTarget: true)
+      } else {
+        shakeStatusPill()
+      }
+      return
+    }
+    syncWindowToRealAntigravity()
+  }
+
+  private func installGlobalMouseMonitor() {
+    uninstallGlobalMouseMonitor()
+    globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
+      guard let self = self else { return }
+      let pt = NSEvent.mouseLocation
+      switch event.type {
+      case .leftMouseDown:
+        self.lastPressedLeftButton = true
+        self.handlePassthroughMouseDown(at: pt)
+      case .leftMouseDragged:
+        self.handlePassthroughMouseDragged(at: pt)
+      case .leftMouseUp:
+        self.lastPressedLeftButton = false
+        self.handlePassthroughMouseUp(at: pt)
+      default:
+        break
+      }
+    }
+  }
+
+  private func uninstallGlobalMouseMonitor() {
+    if let mon = globalMouseMonitor {
+      NSEvent.removeMonitor(mon)
+      globalMouseMonitor = nil
+    }
   }
 
   private func prepareAndShowSplashFromConfig() {
@@ -292,8 +780,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     let resolvedAsset = isPluginEnabled && bootAnimation ? resolveBootAsset(bootCfg: bootCfg) : nil
     isBootAnimationMode = (resolvedAsset != nil)
 
+    // Route B (opt-in only): never call Accessibility APIs unless the user explicitly enabled macSplashSeamlessDrag
+    let wantSeamlessDrag = (features["macSplashSeamlessDrag"] as? Bool) ?? false
+    isSeamlessSingleWindowMode = wantSeamlessDrag && AXIsProcessTrusted()
+
     writeSplashState(ready: false)
     showSplashWindow(bootAsset: resolvedAsset, bootCfg: bootCfg)
+    startEarlyCdpBridge()
   }
 
   private func startLaunchSequence() {
@@ -506,27 +999,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     let frame = computeWindowFrame()
     let win = SplashWindow(
       contentRect: frame,
-      styleMask: [.borderless, .fullSizeContentView],
+      styleMask: [.borderless, .fullSizeContentView, .nonactivatingPanel],
       backing: .buffered,
       defer: false
     )
+    win.hidesOnDeactivate = false
+    win.isFloatingPanel = false
+    win.becomesKeyOnlyIfNeeded = true
     win.isOpaque = false
     win.backgroundColor = .clear
     win.hasShadow = true
     let frontId = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
     let isOtherAppFront = (frontId != nil && frontId != realBundleId && frontId != Bundle.main.bundleIdentifier)
-    win.level = (isInStartupLock(isOtherAppFront: isOtherAppFront) || isInRelaunchHandoff) ? .floating : .normal
+    win.level = (!isOtherAppFront || isInRelaunchHandoff) ? splashActiveLevel : .normal
     win.collectionBehavior = [.fullScreenAuxiliary]
     win.isMovableByWindowBackground = false
     win.isMovable = false
+    win.allowsDirectDrag = isSeamlessSingleWindowMode
     win.delegate = self
+
+    win.onDirectDragMove = { [weak self] newFrame in
+      guard let self = self, !self.isDismissing else { return }
+      self.isDirectDraggingSplash = true
+      self.axDesiredAppKitOrigin = newFrame.origin
+      self.scheduleAxMoveRealWindow(appKitFrame: newFrame)
+    }
+    win.onDirectDragEnd = { [weak self] finalFrame in
+      guard let self = self else { return }
+      self.isDirectDraggingSplash = false
+      self.directDragReleasedAt = Date()
+      self.axDesiredAppKitOrigin = finalFrame.origin
+      self.scheduleAxMoveRealWindow(appKitFrame: finalFrame)
+    }
 
     win.isPointInInteractiveControl = { [weak self] pt in
       guard let self = self, let content = self.window?.contentView else { return false }
       if let pill = self.pillRectInWebView, pill.contains(pt) {
         return true
       }
-      if self.isBootAnimationMode {
+      if self.isBootAnimationMode && self.pillRectInWebView == nil {
         let fallbackRect = NSRect(x: max(0, content.bounds.width - 260), y: 0, width: 260, height: 84)
         if fallbackRect.contains(pt) { return true }
       }
@@ -537,8 +1048,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
       self.isPointerDownOnSplash = true
       let frontId = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
       self.wasOtherAppFrontOnPointerDown = (frontId != nil && frontId != self.realBundleId && frontId != Bundle.main.bundleIdentifier)
+      self.setWindowLevelSafely(w, to: self.splashActiveLevel)
       if self.wasOtherAppFrontOnPointerDown {
-        w.level = .floating
         w.orderFrontRegardless()
       }
     }
@@ -550,6 +1061,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
       self.isPointerDownOnSplash = false
       self.wasOtherAppFrontOnPointerDown = false
       self.dismissSplashAndRevealApp(activateTarget: true)
+    }
+    win.onWaitingClickFeedback = { [weak self] in
+      self?.shakeStatusPill()
     }
     win.onPointerUp = { [weak self] inPill in
       guard let self = self else { return }
@@ -565,9 +1079,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         self.bringRealAppToFrontBeneathSplash()
         return
       }
-      if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Bundle.main.bundleIdentifier,
-         let realApp = self.launchedApp ?? self.runningRealAntigravity(), !realApp.isTerminated {
-        self.activateRunningApp(realApp)
+      if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Bundle.main.bundleIdentifier {
+        self.bringRealAppToFrontBeneathSplash()
       }
     }
     win.onKeyCommand = { [weak self] event in
@@ -589,7 +1102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     content.layer?.cornerRadius = 10
     content.layer?.masksToBounds = true
     content.layer?.backgroundColor = contentBg.cgColor
-    content.layer?.borderWidth = 0.5
+    content.layer?.borderWidth = bootAsset != nil ? 0.0 : 0.5
     content.layer?.borderColor = (isDark ? NSColor(white: 1.0, alpha: 0.10) : NSColor(white: 0.0, alpha: 0.08)).cgColor
     win.contentView = content
 
@@ -615,12 +1128,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     wv.loadFileURL(tmpHtml, allowingReadAccessTo: URL(fileURLWithPath: "/"))
 
     win.alphaValue = 0.0
-    if let realWinId = latestRealWindowNumber {
+    if let realWinId = latestRealWindowNumber, win.level == .normal {
       win.order(.above, relativeTo: realWinId)
     } else {
-      win.makeKeyAndOrderFront(nil)
       win.orderFrontRegardless()
     }
+    installGlobalMouseMonitor()
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak win] in
       if let win = win, win.alphaValue < 1.0 {
         win.alphaValue = 1.0
@@ -678,7 +1191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
 
     switch asset {
     case .video(let url):
-      stageContent = "<video id=\"boot-vid\" src=\(jsonString(url.absoluteString)) autoplay loop muted playsinline></video>"
+      stageContent = "<video id=\"boot-vid\" src=\(jsonString(url.absoluteString)) preload=\"auto\" autoplay loop muted playsinline></video>"
     case .image(let url):
       stageContent = "<img id=\"boot-img\" src=\(jsonString(url.absoluteString)) alt=\"\">"
     case .web(let url, _):
@@ -707,6 +1220,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         object-fit: \(fit); object-position: \(fitPos);
         filter: brightness(\(brightness)) contrast(\(contrast));
         pointer-events: none;
+      }
+      #boot-vid {
+        opacity: 0;
+        transition: opacity 140ms ease-out;
       }
       .status-pill {
         position: fixed; bottom: 26px; right: 28px; z-index: 99999;
@@ -813,13 +1330,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
           }
           requestAnimationFrame(reportPillRect);
 
+          const vid = document.getElementById('boot-vid');
+          if (vid) {
+            const revealVid = () => { vid.style.opacity = '1'; };
+            if (vid.readyState >= 2) {
+              revealVid();
+            } else {
+              vid.addEventListener('loadeddata', revealVid, { once: true });
+              vid.addEventListener('canplay', revealVid, { once: true });
+              vid.addEventListener('playing', revealVid, { once: true });
+              setTimeout(revealVid, 260);
+            }
+          }
+
+          window.__agySplashShakePill = function() {
+            if (ready || dismissed) return;
+            pill.classList.remove('pill-shake');
+            void pill.offsetWidth;
+            pill.classList.add('pill-shake');
+          };
+
           function tryEnter() {
             if (ready) {
               dismiss();
             } else {
-              pill.classList.remove('pill-shake');
-              void pill.offsetWidth;
-              pill.classList.add('pill-shake');
+              window.__agySplashShakePill();
             }
           }
 
@@ -896,7 +1431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     """
   }
 
-  private func writeSplashState(ready: Bool) {
+  private func writeSplashState(ready: Bool, dismissed: Bool = false) {
     let dir = (splashStatePath as NSString).deletingLastPathComponent
     try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
     let payload: [String: Any] = [
@@ -905,7 +1440,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
       "startedAt": Int(startedAt.timeIntervalSince1970 * 1000),
       "bootHandledByLauncher": isPluginEnabled,
       "bootAnimationActive": isBootAnimationMode,
-      "ready": ready
+      "ready": ready,
+      "dismissed": dismissed
     ]
     if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted]) {
       try? data.write(to: URL(fileURLWithPath: splashStatePath), options: .atomic)
@@ -978,36 +1514,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
   private func bringRealAppToFrontBeneathSplash() {
     guard !isDismissing, let win = window else { return }
     guard let realApp = launchedApp ?? runningRealAntigravity(), !realApp.isTerminated else {
-      if !isInRelaunchHandoff && !isInStartupLock(isOtherAppFront: false) && win.level != .normal {
-        win.level = .normal
-      }
       return
     }
+    setWindowLevelSafely(win, to: splashActiveLevel)
+    win.orderFrontRegardless()
     if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == realBundleId {
-      let desiredLevel: NSWindow.Level = isInStartupLock(isOtherAppFront: false) ? .floating : .normal
-      if win.level != desiredLevel {
-        win.level = desiredLevel
-      }
-      if let realWinId = latestRealWindowNumber {
-        win.order(.above, relativeTo: realWinId)
-      }
+      updateMousePassthrough(win: win, isOtherAppFront: false)
       return
     }
     isActivatingRealAppUntil = Date().addingTimeInterval(0.35)
-    if win.level != .floating {
-      win.level = .floating
-    }
-    win.orderFrontRegardless()
     activateRunningApp(realApp)
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) { [weak self] in
-      guard let self = self, !self.isDismissing, let w = self.window else { return }
-      if !self.isPointerDownOnSplash && Date() >= self.isActivatingRealAppUntil {
-        let desiredLevel: NSWindow.Level = self.isInStartupLock(isOtherAppFront: false) ? .floating : .normal
-        if w.level != desiredLevel {
-          w.level = desiredLevel
-        }
-        self.syncWindowToRealAntigravity()
-      }
+      guard let self = self, !self.isDismissing else { return }
+      self.syncWindowToRealAntigravity()
     }
   }
 
@@ -1052,12 +1571,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         self.lastTuckedFrontPid = -1
         self.isRealAppHidden = app.isHidden
         self.isMinimizedByUser = false
-        if !self.isPointerDownOnSplash {
-          let desiredLevel: NSWindow.Level = self.isInStartupLock(isOtherAppFront: false) ? .floating : .normal
-          if win.level != desiredLevel {
-            win.level = desiredLevel
-          }
-        }
+        self.setWindowLevelSafely(win, to: self.splashActiveLevel)
         if !self.isRealAppHidden {
           self.syncWindowToRealAntigravity()
         }
@@ -1071,15 +1585,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         }
         self.isActivatingRealAppUntil = Date.distantPast
         self.isPointerDownOnSplash = false
-        if win.level != .normal {
-          win.level = .normal
-        }
+        self.isPassthroughPointerDown = false
+        win.ignoresMouseEvents = false
         if !self.hasSeenRealWindow {
+          self.setWindowLevelSafely(win, to: .normal)
           win.orderOut(nil)
         } else if let realWinId = self.latestRealWindowNumber {
           self.lastTuckedFrontPid = app.processIdentifier
           self.lastTuckToRealAt = Date()
+          self.setWindowLevelSafely(win, to: .normal, relativeTo: realWinId)
           win.order(.above, relativeTo: realWinId)
+        } else {
+          self.setWindowLevelSafely(win, to: .normal)
         }
       }
     }
@@ -1123,7 +1640,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     let hasCdp = args.contains(where: { $0.contains("--remote-debugging-port") })
     let ownRelaunchWindow = isRelaunching && Date().timeIntervalSince(relaunchStartedAt) < 8.0
 
-    if ownRelaunchWindow && hasCdp {
+    if ownRelaunchWindow && (hasCdp || args.isEmpty) {
       launchedApp = app
       if pollTimer == nil || syncTimer == nil {
         startReadinessPolling()
@@ -1226,13 +1743,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
       self?.checkReadiness()
     }
 
-    syncTimer = Timer.scheduledTimer(withTimeInterval: 0.01, repeats: true) { [weak self] _ in
+    let st = Timer(timeInterval: 0.008, repeats: true) { [weak self] _ in
       self?.syncWindowToRealAntigravity()
     }
+    RunLoop.main.add(st, forMode: .common)
+    syncTimer = st
   }
 
   private func syncWindowToRealAntigravity() {
     guard !isDismissing, let win = window, let primary = NSScreen.screens.first else { return }
+
+    // Fallback pressedMouseButtons edge detector so pass-through clicks are captured even if global monitor misses one
+    let leftPressedNow = (NSEvent.pressedMouseButtons & 1) != 0
+    if leftPressedNow != lastPressedLeftButton {
+      lastPressedLeftButton = leftPressedNow
+      let pt = NSEvent.mouseLocation
+      if leftPressedNow {
+        handlePassthroughMouseDown(at: pt)
+      } else {
+        handlePassthroughMouseUp(at: pt)
+      }
+    }
+
     let apps = NSRunningApplication.runningApplications(withBundleIdentifier: realBundleId)
     var pids = Set(apps.filter { !$0.isTerminated }.map { $0.processIdentifier })
     if let app = launchedApp, !app.isTerminated {
@@ -1245,6 +1777,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
       : apps.first(where: { !$0.isTerminated })
 
     if isRealAppHidden || isMinimizedByUser || (primaryRealApp?.isHidden == true) {
+      win.ignoresMouseEvents = false
       if win.isVisible {
         win.orderOut(nil)
       }
@@ -1293,28 +1826,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
 
     guard let targetRaw = bestRect, let realWinId = bestWinId else {
       latestRealWindowNumber = nil
+      win.ignoresMouseEvents = false
+      let inRelaunchHandoff = isInRelaunchHandoff
+      let frontId = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+      let isOtherAppFront = (frontId != nil && frontId != realBundleId && frontId != Bundle.main.bundleIdentifier)
+
       if hasSeenRealWindow {
-        if missingRealWindowSince == nil {
-          missingRealWindowSince = Date()
-        }
-        if let since = missingRealWindowSince, Date().timeIntervalSince(since) >= 0.06 {
-          if win.isVisible {
-            win.orderOut(nil)
+        // Avoid blinking out during brief Electron window swaps in the first 4s before ready
+        let allowHideForMissing = isReadySignaled || Date().timeIntervalSince(startedAt) >= 4.0 || (isOtherAppFront && !inRelaunchHandoff)
+        if allowHideForMissing {
+          if missingRealWindowSince == nil {
+            missingRealWindowSince = Date()
+          }
+          if let since = missingRealWindowSince, Date().timeIntervalSince(since) >= 0.25 {
+            if win.isVisible {
+              win.orderOut(nil)
+            }
           }
         }
       } else {
-        let inRelaunchHandoff = isInRelaunchHandoff
-        let frontId = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        let isOtherAppFront = (frontId != nil && frontId != realBundleId && frontId != Bundle.main.bundleIdentifier)
         if !inRelaunchHandoff && isOtherAppFront {
           if win.isVisible {
             win.orderOut(nil)
           }
         } else {
-          let desiredLevel: NSWindow.Level = (inRelaunchHandoff || isInStartupLock(isOtherAppFront: isOtherAppFront)) ? .floating : .normal
-          if win.level != desiredLevel {
-            win.level = desiredLevel
-          }
+          setWindowLevelSafely(win, to: splashActiveLevel)
           if !win.isVisible {
             win.orderFrontRegardless()
           }
@@ -1330,31 +1866,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     if hideRealAppOnAppear {
       hideRealAppOnAppear = false
       isRealAppHidden = true
+      win.ignoresMouseEvents = false
       win.orderOut(nil)
       primaryRealApp?.hide()
       return
     }
 
     let isUserInteracting = isPointerDownOnSplash || Date() < isActivatingRealAppUntil
-    // Bind Z-order directly above the real Antigravity window without fighting active pointer clicks or unrelated windows
     let frontApp = NSWorkspace.shared.frontmostApplication
     let frontId = frontApp?.bundleIdentifier
     let frontPid = frontApp?.processIdentifier ?? -1
     let isOtherAppFront = (frontId != nil && frontId != realBundleId && frontId != Bundle.main.bundleIdentifier)
-    let inStartupLock = isInStartupLock(isOtherAppFront: isOtherAppFront)
-    if !isUserInteracting {
-      let desiredLevel: NSWindow.Level = inStartupLock ? .floating : .normal
-      if win.level != desiredLevel {
-        win.level = desiredLevel
-      }
+
+    // Keep SplashWindow strictly above Antigravity (splashActiveLevel = normal + 1) whenever Antigravity is frontmost;
+    // drop to .normal (immediately ordered above realWinId) only when an unrelated app is frontmost.
+    let desiredLevel: NSWindow.Level = (isUserInteracting || !isOtherAppFront || isInRelaunchHandoff) ? splashActiveLevel : .normal
+    let levelChanged = (win.level != desiredLevel)
+    if levelChanged {
+      setWindowLevelSafely(win, to: desiredLevel, relativeTo: realWinId)
     }
 
     let needsOrderFix: Bool
     if !win.isVisible {
       needsOrderFix = true
+    } else if levelChanged {
+      needsOrderFix = true
     } else if let sIdx = ourSplashIdx, let rIdx = realIdx {
       if sIdx > rIdx {
-        needsOrderFix = !isUserInteracting
+        needsOrderFix = true
       } else if !isUserInteracting && isOtherAppFront && sIdx + 1 < rIdx {
         var overlappedByFrontApp = false
         let splashFrame = win.frame
@@ -1392,21 +1931,71 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     }
 
     if needsOrderFix {
-      if isUserInteracting {
+      if desiredLevel == splashActiveLevel {
         win.orderFrontRegardless()
       } else {
         win.order(.above, relativeTo: realWinId)
       }
     }
 
-    let target = expandFrameSafely(targetRaw)
+    updateMousePassthrough(win: win, isOtherAppFront: isOtherAppFront)
 
+    let target = expandFrameSafely(targetRaw)
     let cur = win.frame
-    if abs(cur.origin.x - target.origin.x) > 0.5 ||
-       abs(cur.origin.y - target.origin.y) > 0.5 ||
-       abs(cur.size.width - target.size.width) > 0.5 ||
-       abs(cur.size.height - target.size.height) > 0.5 {
+    let sizeChanged = abs(cur.size.width - target.size.width) > 0.5 || abs(cur.size.height - target.size.height) > 0.5
+    let originChanged = abs(cur.origin.x - target.origin.x) > 0.5 || abs(cur.origin.y - target.origin.y) > 0.5
+
+    if isSeamlessSingleWindowMode {
+      if isDirectDraggingSplash || Date().timeIntervalSince(directDragReleasedAt) < 0.16 {
+        return
+      }
+      if let desiredOrigin = axDesiredAppKitOrigin {
+        let diffX = abs(target.origin.x - desiredOrigin.x)
+        let diffY = abs(target.origin.y - desiredOrigin.y)
+        if diffX > 2.0 || diffY > 2.0 {
+          // Real window just spawned or hasn't settled at user's dragged position yet -> snap real window under splash
+          let desiredFrame = NSRect(origin: desiredOrigin, size: target.size)
+          if sizeChanged {
+            win.setFrame(desiredFrame, display: true, animate: false)
+          }
+          scheduleAxMoveRealWindow(appKitFrame: desiredFrame)
+          return
+        } else {
+          axDesiredAppKitOrigin = nil
+        }
+      }
+    }
+
+    if isPassthroughPointerDown && !sizeChanged {
+      let curMouse = NSEvent.mouseLocation
+      if !dragRealMoved {
+        let movedFromStart = abs(target.origin.x - passthroughDownWindowOrigin.x) >= 1.0
+          || abs(target.origin.y - passthroughDownWindowOrigin.y) >= 1.0
+        if movedFromStart {
+          dragRealMoved = true
+          dragMouseToOriginOffset = NSPoint(x: target.origin.x - curMouse.x, y: target.origin.y - curMouse.y)
+          win.setFrameOrigin(target.origin)
+        }
+      } else {
+        // While mouse is actively dragging, let predictive .leftMouseDragged lead without snapping backward;
+        // reconcile only when paused (>30ms since last drag event) or if WindowServer clamped the edge (>24px drift).
+        let recentlyMoved = Date().timeIntervalSince(lastDragMoveAt) < 0.030
+        let driftX = abs(cur.origin.x - target.origin.x)
+        let driftY = abs(cur.origin.y - target.origin.y)
+        if !recentlyMoved || driftX > 24.0 || driftY > 24.0 {
+          dragMouseToOriginOffset = NSPoint(x: target.origin.x - curMouse.x, y: target.origin.y - curMouse.y)
+          if originChanged {
+            win.setFrameOrigin(target.origin)
+          }
+        }
+      }
+      return
+    }
+
+    if sizeChanged {
       win.setFrame(target, display: true, animate: false)
+    } else if originChanged {
+      win.setFrameOrigin(target.origin)
     }
   }
 
@@ -1478,6 +2067,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
   }
 
   private func finalizeSplashTeardown() {
+    teardownEarlyCdpBridge(restoreClient: false)
+    uninstallGlobalMouseMonitor()
     if let wv = webView {
       wv.stopLoading()
       wv.configuration.userContentController.removeScriptMessageHandler(forName: "agySplash")
@@ -1511,6 +2102,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
       lastTuckToRealAt = Date.distantPast
       pillRectInWebView = nil
       latestRealWindowNumber = nil
+      isPassthroughPointerDown = false
+      passthroughDownScreenLoc = .zero
+      passthroughDownWindowOrigin = .zero
+      dragRealMoved = false
+      dragMouseToOriginOffset = .zero
+      lastDragMoveAt = Date.distantPast
+      lastPressedLeftButton = false
+      isSeamlessSingleWindowMode = false
+      isDirectDraggingSplash = false
+      directDragReleasedAt = Date.distantPast
+      axDesiredAppKitOrigin = nil
+      axQueue.async { [weak self] in self?.axPendingMove = nil }
       launchedApp = nil
     } else {
       NSApp.terminate(nil)
@@ -1534,6 +2137,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     syncTimer = nil
     fallbackTimer?.invalidate()
     fallbackTimer = nil
+    uninstallGlobalMouseMonitor()
+    isPassthroughPointerDown = false
+    isDirectDraggingSplash = false
+
+    // Remove the full-window renderer drag proxy immediately (~1ms via direct early CDP + ~2ms via skin-engine)
+    teardownEarlyCdpBridge(restoreClient: true)
+    writeSplashState(ready: true, dismissed: true)
+    postToSkinEngine(path: "/api/launcher/splash-dismissed", payload: ["launchToken": launchToken])
 
     let targetApp = launchedApp ?? runningRealAntigravity()
     let appHidden = isRealAppHidden || isMinimizedByUser || (targetApp?.isHidden == true)
@@ -1547,17 +2158,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     }
 
     // Keep fading splash strictly above the target app so activating target never causes a 1-frame flash
-    win.level = .floating
+    setWindowLevelSafely(win, to: splashActiveLevel)
+    win.ignoresMouseEvents = true
     if activateTarget, let target = targetApp {
       activateRunningApp(target)
     }
 
-    NSAnimationContext.runAnimationGroup({ ctx in
-      ctx.duration = 0.18
-      win.animator().alphaValue = 0.0
-    }, completionHandler: { [weak self] in
-      self?.finalizeSplashTeardown()
-    })
+    // Give /api/launcher/splash-dismissed (~2ms loopback) a brief 35ms head start so the black drag proxy
+    // is removed before alphaValue begins fading, keeping the cross-dissolve directly into the live wallpaper.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.035) { [weak self, weak win] in
+      guard let self = self, let win = win else { return }
+      NSAnimationContext.runAnimationGroup({ ctx in
+        ctx.duration = 0.18
+        win.animator().alphaValue = 0.0
+      }, completionHandler: { [weak self] in
+        self?.finalizeSplashTeardown()
+      })
+    }
   }
 }
 

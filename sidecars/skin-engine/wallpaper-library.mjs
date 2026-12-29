@@ -674,9 +674,7 @@ export function serveLocalFile(req, res, filePath, options = {}) {
     'Accept-Ranges': 'bytes',
     'Cache-Control': cacheControl,
     'ETag': etag,
-    'Last-Modified': stat.mtime.toUTCString(),
-    // Web 壁纸为同源 iframe 场景，放开跨域便于调试与资源加载
-    'Access-Control-Allow-Origin': '*'
+    'Last-Modified': stat.mtime.toUTCString()
   };
 
   if (req.headers['if-none-match'] === etag) {
@@ -691,14 +689,33 @@ export function serveLocalFile(req, res, filePath, options = {}) {
     return true;
   }
 
+  const pipeWithCleanup = (stream) => {
+    const destroyStream = () => { try { stream.destroy(); } catch (_) {} };
+    stream.on('error', () => {
+      destroyStream();
+      try { if (!res.writableEnded) res.end(); } catch (_) {}
+    });
+    req.on('close', destroyStream);
+    res.on('close', destroyStream);
+    stream.pipe(res);
+  };
+
   const range = req.headers.range;
-  if (range && /^bytes=/.test(range)) {
-    const parts = String(range).replace(/bytes=/, '').split('-');
-    let start = parseInt(parts[0], 10);
-    let end = parts[1] !== undefined && parts[1] !== '' ? parseInt(parts[1], 10) : stat.size - 1;
+  if (range && /^bytes=/i.test(range)) {
+    const parts = String(range).replace(/bytes=/i, '').split('-');
+    let start;
+    let end;
+    if (parts[0] === '') {
+      const suffixLen = parseInt(parts[1], 10);
+      start = Number.isFinite(suffixLen) && suffixLen > 0 ? Math.max(0, stat.size - suffixLen) : 0;
+      end = stat.size - 1;
+    } else {
+      start = parseInt(parts[0], 10);
+      end = parts[1] !== undefined && parts[1] !== '' ? parseInt(parts[1], 10) : stat.size - 1;
+    }
     if (isNaN(start)) start = 0;
     if (isNaN(end) || end >= stat.size) end = stat.size - 1;
-    if (start > end || start >= stat.size) {
+    if (start < 0 || start > end || start >= stat.size) {
       res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
       res.end();
       return true;
@@ -708,15 +725,11 @@ export function serveLocalFile(req, res, filePath, options = {}) {
       'Content-Range': `bytes ${start}-${end}/${stat.size}`,
       'Content-Length': (end - start) + 1
     });
-    fs.createReadStream(filePath, { start, end, highWaterMark: 256 * 1024 })
-      .on('error', () => { try { res.end(); } catch (_) {} })
-      .pipe(res);
+    pipeWithCleanup(fs.createReadStream(filePath, { start, end, highWaterMark: 256 * 1024 }));
     return true;
   }
 
   res.writeHead(200, { ...baseHeaders, 'Content-Length': stat.size });
-  fs.createReadStream(filePath, { highWaterMark: 256 * 1024 })
-    .on('error', () => { try { res.end(); } catch (_) {} })
-    .pipe(res);
+  pipeWithCleanup(fs.createReadStream(filePath, { highWaterMark: 256 * 1024 }));
   return true;
 }

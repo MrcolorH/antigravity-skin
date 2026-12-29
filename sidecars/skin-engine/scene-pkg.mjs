@@ -109,20 +109,21 @@ function parsePkgIndex(pkgPath) {
   }
 }
 
-function readPkgEntry(idx, name) {
+function readPkgEntry(idx, name, sharedFd) {
   if (!idx) return null;
   const e = idx.entries.get(normalizeEntryName(name));
   if (!e) return null;
-  let fd;
+  let fd = sharedFd;
+  const shouldClose = fd === undefined;
   try {
-    fd = fs.openSync(idx.pkgPath, 'r');
+    if (shouldClose) fd = fs.openSync(idx.pkgPath, 'r');
     const buf = Buffer.allocUnsafe(e.length);
     const got = fs.readSync(fd, buf, 0, e.length, idx.dataStart + e.offset);
     return got === e.length ? buf : buf.slice(0, got);
   } catch (_) {
     return null;
   } finally {
-    if (fd !== undefined) { try { fs.closeSync(fd); } catch (_) {} }
+    if (shouldClose && fd !== undefined) { try { fs.closeSync(fd); } catch (_) {} }
   }
 }
 
@@ -252,12 +253,16 @@ function encodePngFromRgba(rgba, width, height, options = {}) {
       for (let x = 0; x < width; x++) {
         const s = srcBase + x * 4;
         const d = x * 4;
-        row[d] = (rgba[s + 2] - prevRow[d]) & 0xff;
-        row[d + 1] = (rgba[s + 1] - prevRow[d + 1]) & 0xff;
-        row[d + 2] = (rgba[s] - prevRow[d + 2]) & 0xff;
-        row[d + 3] = (rgba[s + 3] - prevRow[d + 3]) & 0xff;
+        const r = rgba[s + 2], g = rgba[s + 1], b = rgba[s], a = rgba[s + 3];
+        row[d] = (r - prevRow[d]) & 0xff;
+        row[d + 1] = (g - prevRow[d + 1]) & 0xff;
+        row[d + 2] = (b - prevRow[d + 2]) & 0xff;
+        row[d + 3] = (a - prevRow[d + 3]) & 0xff;
+        prevRow[d] = r;
+        prevRow[d + 1] = g;
+        prevRow[d + 2] = b;
+        prevRow[d + 3] = a;
       }
-      rgba.copy(prevRow, 0, srcBase, srcBase + stride);
     }
   }
 
@@ -423,18 +428,11 @@ function isLayerVisible(obj) {
   return true;
 }
 
-function layerArea(obj) {
-  const size = parseVec3(obj.size);
-  const scale = parseVec3(obj.scale, [1, 1, 1]);
-  // 未写 size 的图层（例如部分 sprite）按 0 处理，会被排到后面
-  return Math.abs(size[0] * scale[0]) * Math.abs(size[1] * scale[1]);
-}
-
 /** 把 image 字段解析到 pkg 内的纹理名（可能经过 models -> materials 两级间接） */
-function resolveTextureName(idx, imagePath) {
+function resolveTextureName(idx, imagePath, sharedFd) {
   let cur = normalizeEntryName(imagePath);
   for (let hop = 0; hop < 4 && cur; hop++) {
-    const raw = readPkgEntry(idx, cur);
+    const raw = readPkgEntry(idx, cur, sharedFd);
     if (!raw) return null;
     const directMime = sniffImageMime(raw);
     if (directMime) return { name: cur, direct: true, mime: directMime, bytes: raw };
@@ -478,119 +476,109 @@ export function extractScenePoster(pkgPath, options = {}) {
   const idx = parsePkgIndex(pkgPath);
   if (!idx) return null;
 
-  const sceneRaw = readPkgEntry(idx, 'scene.json');
-  if (!sceneRaw) return null;
-  let scene;
-  try { scene = JSON.parse(sceneRaw.toString('utf8')); } catch (_) { return null; }
+  let sharedFd;
+  try {
+    sharedFd = fs.openSync(idx.pkgPath, 'r');
+  } catch (_) {
+    return null;
+  }
 
-  const projW = Number(scene.general?.orthogonalprojection?.width) || 0;
-  const projH = Number(scene.general?.orthogonalprojection?.height) || 0;
+  try {
+    const sceneRaw = readPkgEntry(idx, 'scene.json', sharedFd);
+    if (!sceneRaw) return null;
+    let scene;
+    try { scene = JSON.parse(sceneRaw.toString('utf8')); } catch (_) { return null; }
 
-  const allObjects = Array.isArray(scene.objects) ? scene.objects : [];
-  // 过滤不可见与非图形对象
-  const candidateLayers = allObjects.filter(o => {
-    if (!o || !o.image) return false;
-    if (!isLayerVisible(o)) return false;
-    const imgStr = String(o.image).toLowerCase();
-    if (imgStr.includes('composelayer')) return false; // 排除内部纯合成/shader遮罩层
-    return true;
-  });
-  if (!candidateLayers.length) return null;
+    const projW = Number(scene.general?.orthogonalprojection?.width) || 0;
+    const projH = Number(scene.general?.orthogonalprojection?.height) || 0;
 
-  // 预先解析纹理并进行多维度智能加权评分（Smart Ranker），选出真正的底板全景主图
-  const scored = [];
-  for (let i = 0; i < candidateLayers.length; i++) {
-    const obj = candidateLayers[i];
-    const resolved = resolveTextureName(idx, obj.image);
-    if (!resolved) continue;
+    const allObjects = Array.isArray(scene.objects) ? scene.objects : [];
+    const candidateLayers = allObjects.filter(o => {
+      if (!o || !o.image) return false;
+      if (!isLayerVisible(o)) return false;
+      const imgStr = String(o.image).toLowerCase();
+      if (imgStr.includes('composelayer')) return false;
+      return true;
+    });
+    if (!candidateLayers.length) return null;
 
-    const name = String(obj.name || '').toLowerCase();
-    const size = parseVec3(obj.size);
+    const scored = [];
+    for (let i = 0; i < candidateLayers.length; i++) {
+      const obj = candidateLayers[i];
+      const resolved = resolveTextureName(idx, obj.image, sharedFd);
+      if (!resolved) continue;
 
-    // 原生像素面积
-    const rawArea = Math.abs(size[0] * size[1]);
-    let score = rawArea > 0 ? rawArea : 1000;
+      const name = String(obj.name || '').toLowerCase();
+      const size = parseVec3(obj.size);
+      const rawArea = Math.abs(size[0] * size[1]);
+      let score = rawArea > 0 ? rawArea : 1000;
 
-    // 1. 工程正交分辨率匹配度加权（极大幅加权，通常背景图完全贴合工程画布 1:1）
-    if (projW > 0 && projH > 0 && size[0] > 0 && size[1] > 0) {
-      const matchW = Math.abs(size[0] - projW) / projW;
-      const matchH = Math.abs(size[1] - projH) / projH;
-      if (matchW < 0.05 && matchH < 0.05) {
-        score += 25000000;
-      } else if (matchW < 0.25 && matchH < 0.25) {
-        score += 10000000;
+      if (projW > 0 && projH > 0 && size[0] > 0 && size[1] > 0) {
+        const matchW = Math.abs(size[0] - projW) / projW;
+        const matchH = Math.abs(size[1] - projH) / projH;
+        if (matchW < 0.05 && matchH < 0.05) score += 25000000;
+        else if (matchW < 0.25 && matchH < 0.25) score += 10000000;
       }
-    }
 
-    // 2. 底层 Z-Order 加权：Wallpaper Engine 先绘制底层背景，后绘制人物与前景部件
-    const origIdx = allObjects.indexOf(obj);
-    if (origIdx >= 0) {
-      const zRatio = 1 - (origIdx / Math.max(1, allObjects.length));
-      score += zRatio * 3000000;
-    }
+      const origIdx = allObjects.indexOf(obj);
+      if (origIdx >= 0) {
+        const zRatio = 1 - (origIdx / Math.max(1, allObjects.length));
+        score += zRatio * 3000000;
+      }
 
-    // 3. 正向语义词加权（背景相关）
-    if (/(?:背景|background|bg\b|base|wallpaper|壁纸|底图|main|scenery|scene)/i.test(name)) {
-      score += 15000000;
-    }
+      if (/(?:背景|background|bg\b|base|wallpaper|壁纸|底图|main|scenery|scene)/i.test(name)) {
+        score += 15000000;
+      }
+      if (/(?:指针|cursor|shadow|阴影|音条|visualizer|audio|bar|spectr|particle|粒子|光|light|fog|smoke|烟|rain|雨|snow|雪|dust|灰尘|ember|火|fire|spark|clock|time|时间|date|日期|mask|蒙版|负形|挂饰|发饰|饰品|眼|eye|面具|变色|衣服|head|头|body|身体|hand|手|leg|腿|arm|hair|毛|前|fore|overlay|watermark|水印|cloud|云)/i.test(name)) {
+        score -= 20000000;
+      }
 
-    // 4. 负向语义词惩罚（部件、人物器官、挂件、粒子、阴影、遮罩、发光变色等）
-    if (/(?:指针|cursor|shadow|阴影|音条|visualizer|audio|bar|spectr|particle|粒子|光|light|fog|smoke|烟|rain|雨|snow|雪|dust|灰尘|ember|火|fire|spark|clock|time|时间|date|日期|mask|蒙版|负形|挂饰|发饰|饰品|眼|eye|面具|变色|衣服|head|头|body|身体|hand|手|leg|腿|arm|hair|毛|前|fore|overlay|watermark|水印|cloud|云)/i.test(name)) {
-      score -= 20000000;
-    }
-
-    // 5. 模型与材质深入体检：包含 puppet 骨骼动画网格扣大分；opaque 加分；additive 扣分
-    try {
-      const mBuf = readPkgEntry(idx, obj.image);
-      if (mBuf) {
-        const mdl = JSON.parse(mBuf.toString('utf8'));
-        if (mdl.puppet) {
-          score -= 25000000; // 人物骨骼网格变形图层，坚决不选为底板海报
-        }
-        if (mdl.material) {
-          const matBuf = readPkgEntry(idx, mdl.material);
-          if (matBuf) {
-            const mat = JSON.parse(matBuf.toString('utf8'));
-            const blend = mat.passes?.[0]?.blending;
-            if (blend === 'opaque') score += 6000000;
-            else if (blend === 'additive') score -= 10000000;
+      try {
+        const mBuf = readPkgEntry(idx, obj.image, sharedFd);
+        if (mBuf) {
+          const mdl = JSON.parse(mBuf.toString('utf8'));
+          if (mdl.puppet) score -= 25000000;
+          if (mdl.material) {
+            const matBuf = readPkgEntry(idx, mdl.material, sharedFd);
+            if (matBuf) {
+              const mat = JSON.parse(matBuf.toString('utf8'));
+              const blend = mat.passes?.[0]?.blending;
+              if (blend === 'opaque') score += 6000000;
+              else if (blend === 'additive') score -= 10000000;
+            }
           }
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
 
-    scored.push({ obj, resolved, score });
-  }
-
-  if (!scored.length) return null;
-  scored.sort((a, b) => b.score - a.score);
-
-  for (const item of scored) {
-    const { obj, resolved } = item;
-    let image = null;
-    if (resolved.direct) {
-      image = {
-        buffer: resolved.bytes,
-        mime: resolved.mime,
-        width: 0,
-        height: 0,
-        mode: 'direct-entry'
-      };
-    } else {
-      const texBuf = readPkgEntry(idx, resolved.name);
-      const tex = parseTex(texBuf);
-      image = texToImage(tex, options);
+      scored.push({ obj, resolved, score });
     }
-    if (!image || !image.buffer || !image.buffer.length) continue;
 
-    return {
-      ...image,
-      layer: String(obj.name || ''),
-      layers: candidateLayers.length,
-      source: resolved.name
-    };
+    if (!scored.length) return null;
+    scored.sort((a, b) => b.score - a.score);
+
+    for (const item of scored) {
+      const { obj, resolved } = item;
+      let image = null;
+      if (resolved.direct) {
+        image = { buffer: resolved.bytes, mime: resolved.mime, width: 0, height: 0, mode: 'direct-entry' };
+      } else {
+        const texBuf = readPkgEntry(idx, resolved.name, sharedFd);
+        const tex = parseTex(texBuf);
+        image = texToImage(tex, options);
+      }
+      if (!image || !image.buffer || !image.buffer.length) continue;
+
+      return {
+        ...image,
+        layer: String(obj.name || ''),
+        layers: candidateLayers.length,
+        source: resolved.name
+      };
+    }
+    return null;
+  } finally {
+    try { fs.closeSync(sharedFd); } catch (_) {}
   }
-  return null;
 }
 
 // ---------------- 磁盘缓存 ----------------

@@ -38,15 +38,27 @@ function readText(relPath) {
   return fs.readFileSync(path.join(ROOT, relPath), 'utf8');
 }
 
+function readSkinEngineAll() {
+  return [
+    'sidecars/skin-engine/main.mjs',
+    'sidecars/skin-engine/config.mjs',
+    'sidecars/skin-engine/host-bridge.mjs',
+    'sidecars/skin-engine/media-assets.mjs',
+    'sidecars/skin-engine/updater.mjs',
+    'sidecars/skin-engine/cdp-manager.mjs'
+  ].map(readText).join('\n');
+}
+
 test('v0.3.4: manifests and config defaults enforce zero-patch default', () => {
   const pkg = JSON.parse(readText('package.json'));
   const plugin = JSON.parse(readText('plugin.json'));
   const defCfg = JSON.parse(readText('config.default.json'));
 
-  assert.equal(pkg.version, '0.4.2');
-  assert.equal(plugin.version, '0.4.2');
+  assert.equal(pkg.version, '0.5.0');
+  assert.equal(plugin.version, '0.5.0');
   assert.equal(defCfg.features.kernelInjection, false);
   assert.equal(defCfg.features.macLauncherMode, 'agent');
+  assert.equal(defCfg.features.macSplashSeamlessDrag, false);
   assert.equal(normalizeMacLauncherMode('isolate'), 'agent');
   assert.equal(normalizeMacLauncherMode('agent'), 'agent');
   assert.equal(normalizeMacLauncherMode('keep_original'), 'keep_original');
@@ -182,36 +194,33 @@ test('v0.3.4: macOS launcher plist, AppleScript & bundle isolation guards', () =
 });
 
 test('v0.3.4: skin-engine enforces zero-patch sentinel, URL whitelist & protected config keys', () => {
-  const src = readText('sidecars/skin-engine/main.mjs');
+  const src = readSkinEngineAll();
 
   assert.ok(src.includes('kernelInjection: false'));
   assert.ok(src.includes("macLauncherMode: 'agent'"));
   assert.ok(src.includes('normalizeMacLauncherMode'));
   assert.ok(src.includes('ensureKernelInjectionSyncedWithHost'));
-  assert.ok(src.includes("if (!kernelInjection || !versionChanged) return;"));
-  assert.ok(src.includes("state = cdpAvailable ? 'ok' : 'cdp_inactive'"));
+  assert.ok(src.includes('if (!kernelInjection || !versionChanged'));
+  assert.ok(src.includes("(cdpAvailable ? 'ok' : 'cdp_inactive')"));
   assert.ok(src.includes('function isTrustedUpdateEntryUrl('));
   assert.ok(src.includes('function isTrustedUpdateRedirectUrl('));
   assert.ok(src.includes('isAllowedCorsOrigin'));
   assert.ok(!src.includes('ghproxy'), 'third-party update mirror proxies must be removed');
   assert.ok(src.includes("typeof session.clearAntiFlash === 'function'"), 'boot-finished must symmetrically clear CDP anti-flash on all platforms');
   assert.ok(src.includes('readConfig()?.features?.kernelInjection === true'), 'hot-update extractAndDeploy must only auto-patch when kernelInjection is true');
-  assert.ok(src.includes("'/api/restore-boot'") || src.includes("url.pathname === '/api/restore-boot'"));
-  assert.ok(src.includes("'/api/mac-launcher/mode'") || src.includes("url.pathname === '/api/mac-launcher/mode'"));
-  assert.ok(src.includes("'/api/shortcuts/repair'") || src.includes("url.pathname === '/api/shortcuts/repair'"));
+  assert.ok(src.includes("'/api/restore-boot'"));
+  assert.ok(src.includes("'/api/mac-launcher/mode'"));
+  assert.ok(src.includes("'/api/shortcuts/repair'"));
   assert.ok(src.includes("'CHANGELOG.md'") && src.includes("'provisionSplash.js'") && src.includes("'self-heal.bat'"));
 });
 
-test('v0.3.4: auth and OAuth isolation in skin-engine, runtime-ui, and i18n-engine', () => {
-  const skinSrc = readText('sidecars/skin-engine/main.mjs');
+test('v0.3.4: auth and OAuth isolation in skin-engine and runtime-ui', () => {
+  const skinSrc = readText('sidecars/skin-engine/cdp-manager.mjs');
   const runtimeSrc = readText('sidecars/panel/compat/runtime-ui.mjs');
-  const i18nSrc = readText('client/modules/i18n-engine.js');
 
   for (const token of ['oauth', 'login', 'signin', 'callback']) {
     assert.ok(skinSrc.includes(token), `skin-engine must exclude ${token}`);
-    assert.ok(i18nSrc.includes(token), `i18n-engine must exclude ${token}`);
   }
-  assert.ok(i18nSrc.includes('accounts.google.com'));
   assert.ok(runtimeSrc.includes('callback|oauth|auth|login|signin|sso'));
 });
 
@@ -287,7 +296,7 @@ test('v0.3.4: Sidecar panel uses inline confirmation (no confirm/alert) & expose
   assert.ok(panelMain.includes('prevFeatures.kernelInjection'));
   assert.ok(platformCompat.includes('AntigravitySkin.noindex'));
 
-  const skinSrc = readText('sidecars/skin-engine/main.mjs');
+  const skinSrc = readSkinEngineAll();
   assert.ok(skinSrc.includes('/api/client-signature'));
   assert.ok(skinSrc.includes('inspectMacClientSignature'));
   assert.ok(skinSrc.includes('readActiveMacLauncherSplashState'));
@@ -360,7 +369,7 @@ test('win32: Windows native splash launcher contract and local csc compilation',
   assert.ok(csSrc.includes('IsAsarKernelInjected'));
   assert.ok(csSrc.includes('agy-video-boot-host'));
 
-  const skinSrc = readText('sidecars/skin-engine/main.mjs');
+  const skinSrc = readSkinEngineAll();
   assert.ok(skinSrc.includes("process.platform !== 'darwin' && process.platform !== 'win32'"));
   assert.ok(skinSrc.includes('splashMaskOnly'));
 
@@ -394,8 +403,10 @@ test('splash launcher: seamless drag sync, hide/minimize coupling, and zero over
   assert.ok(!swiftSrc.includes('.canJoinAllSpaces'), 'macOS splash must not float across all Spaces');
   assert.ok(swiftSrc.includes('didHideApplicationNotification'));
   assert.ok(swiftSrc.includes('didUnhideApplicationNotification'));
-  assert.ok(!swiftSrc.includes('AXIsProcessTrusted'), 'macOS launcher must not trigger sensitive Accessibility TCC prompt');
-  assert.ok(!swiftSrc.includes('ApplicationServices'), 'macOS launcher must not link ApplicationServices Accessibility');
+  assert.ok(swiftSrc.includes('startEarlyCdpBridge') && swiftSrc.includes('webSocketTask'), 'Route A: Swift launcher must pre-inject black backing & drag proxy via direct CDP at ~0.3s');
+  assert.ok(swiftSrc.includes('--check-accessibility') && swiftSrc.includes('--request-accessibility'), 'Route B: Accessibility prompt must be strictly isolated behind explicit user CLI flags');
+  assert.equal((swiftSrc.match(/kAXTrustedCheckOptionPrompt/g) || []).length, 1, 'kAXTrustedCheckOptionPrompt may only appear once inside --request-accessibility handler');
+  assert.ok(swiftSrc.includes('let wantSeamlessDrag = (features["macSplashSeamlessDrag"] as? Bool) ?? false'), 'Route B: normal startup must never touch Accessibility unless macSplashSeamlessDrag is explicitly enabled');
   assert.ok(swiftSrc.includes('performKeyEquivalent(with:'));
   assert.ok(swiftSrc.includes('order(.above, relativeTo:'));
   assert.ok(swiftSrc.includes('skin-engine-port.json'));
@@ -403,6 +414,9 @@ test('splash launcher: seamless drag sync, hide/minimize coupling, and zero over
   assert.ok(swiftSrc.includes('bringRealAppToFrontBeneathSplash'));
   assert.ok(swiftSrc.includes('isActivatingRealAppUntil'));
   assert.ok(swiftSrc.includes('onReadyClickDismiss'));
+  assert.ok(swiftSrc.includes('SplashWindow: NSPanel') && swiftSrc.includes('.nonactivatingPanel') && swiftSrc.includes('hidesOnDeactivate = false'), 'macOS splash must use non-activating NSPanel so clicks never steal focus or flash white');
+  assert.ok(swiftSrc.includes('splashActiveLevel') && !swiftSrc.includes('isInStartupLock'), 'macOS splash must keep splashActiveLevel while Antigravity is frontmost instead of dropping at 2.5s');
+  assert.ok(swiftSrc.includes('updateMousePassthrough') && swiftSrc.includes('/api/launcher/splash-dismissed'), 'macOS splash must support native pass-through dragging and clean up drag proxy on dismiss');
 
   const csSrc = readText('scripts/win-splash-launcher.cs');
   assert.ok(csSrc.includes('EdgePaddingDip = 0'), 'Windows splash should align 1:1 without overhang');
@@ -415,13 +429,24 @@ test('splash launcher: seamless drag sync, hide/minimize coupling, and zero over
   assert.ok(csSrc.includes('OnWindowMouseUp'));
   assert.ok(csSrc.includes('CaptureMouse'));
 
-  const skinSrc = readText('sidecars/skin-engine/main.mjs');
+  const skinSrc = readSkinEngineAll();
   assert.ok(skinSrc.includes('LAUNCHER_WINDOW_INTENT_FILE'));
   assert.ok(skinSrc.includes('SKIN_ENGINE_PORT_FILE'));
   assert.ok(skinSrc.includes('applyPendingLauncherWindowIntent'));
   assert.ok(skinSrc.includes('/api/launcher/window-bounds'));
   assert.ok(skinSrc.includes('/api/launcher/window-action'));
+  assert.ok(skinSrc.includes('/api/launcher/splash-active'));
+  assert.ok(skinSrc.includes('/api/launcher/splash-dismissed'));
+  assert.ok(skinSrc.includes('/api/mac-launcher/accessibility'));
+  assert.ok(skinSrc.includes('/api/mac-launcher/request-accessibility'));
+  assert.ok(skinSrc.includes('agy-mac-drag-proxy'));
   assert.ok(skinSrc.includes('window.moveTo'));
+
+  const overlaySrc = readText('loadingOverlay.js');
+  assert.ok(overlaySrc.includes('#boot-drag-bar') && overlaySrc.includes('-webkit-app-region: drag'), 'Route C: loadingOverlay.js must include top native drag bar');
+
+  const panelHtml = readText('sidecars/panel/index.html');
+  assert.ok(panelHtml.includes('id="cfg-macSplashSeamlessDrag"') && panelHtml.includes('id="mac-ax-auth-btn"'), 'Sidecar panel must expose opt-in Route B toggle and auth button');
 
   if (process.platform === 'darwin') {
     const { execFileSync } = await import('node:child_process');
@@ -432,6 +457,7 @@ test('splash launcher: seamless drag sync, hide/minimize coupling, and zero over
         '-framework', 'AppKit',
         '-framework', 'WebKit',
         '-framework', 'CoreGraphics',
+        '-framework', 'ApplicationServices',
         path.resolve('scripts/mac-splash-launcher.swift'),
         '-o', tmpBin
       ], { encoding: 'utf8' });

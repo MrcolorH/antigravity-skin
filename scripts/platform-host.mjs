@@ -908,7 +908,7 @@ function compileSwiftSplashBinary(swiftSrc, outBin) {
   if (!swiftSrc || !swiftcBin) return false;
   try {
     fs.mkdirSync(path.dirname(outBin), { recursive: true });
-    const comp = spawnSync(swiftcBin, ['-O', '-framework', 'AppKit', '-framework', 'WebKit', swiftSrc, '-o', outBin], {
+    const comp = spawnSync(swiftcBin, ['-O', '-framework', 'AppKit', '-framework', 'WebKit', '-framework', 'ApplicationServices', swiftSrc, '-o', outBin], {
       encoding: 'utf8',
       timeout: 45000
     });
@@ -995,6 +995,50 @@ function buildMacSplashBundleInto({
   } finally {
     try { fs.unlinkSync(tmpSrc); } catch (_) {}
     try { if (fs.existsSync(tmpOutApp)) fs.rmSync(tmpOutApp, { recursive: true, force: true }); } catch (_) {}
+  }
+}
+
+export function resolveMacLauncherExecutable(home = os.homedir()) {
+  if (process.platform !== 'darwin') return '';
+  const { agentApp, keepOriginalLauncher } = getMacIsolationPaths(home);
+  for (const appPath of [agentApp, keepOriginalLauncher]) {
+    const exe = path.join(appPath, 'Contents', 'MacOS', 'AntigravityLauncher');
+    if (fs.existsSync(exe)) return exe;
+  }
+  return '';
+}
+
+export function checkMacLauncherAccessibility({ home = os.homedir() } = {}) {
+  if (process.platform !== 'darwin') {
+    return { supported: false, trusted: false };
+  }
+  const exe = resolveMacLauncherExecutable(home);
+  if (!exe) {
+    return { supported: true, trusted: false, missingLauncher: true };
+  }
+  try {
+    const res = spawnSync(exe, ['--check-accessibility'], { encoding: 'utf8', timeout: 3000 });
+    const parsed = JSON.parse(String(res.stdout || '').trim() || '{}');
+    return { supported: true, trusted: parsed.trusted === true, launcherPath: exe };
+  } catch (e) {
+    return { supported: true, trusted: false, error: e.message };
+  }
+}
+
+export function requestMacLauncherAccessibility({ home = os.homedir() } = {}) {
+  if (process.platform !== 'darwin') {
+    return { supported: false, trusted: false };
+  }
+  const exe = resolveMacLauncherExecutable(home);
+  if (!exe) {
+    return { supported: true, trusted: false, missingLauncher: true, error: '未找到 macOS 启动器，请先修复或重新安装启动器' };
+  }
+  try {
+    const res = spawnSync(exe, ['--request-accessibility'], { encoding: 'utf8', timeout: 5000 });
+    const parsed = JSON.parse(String(res.stdout || '').trim() || '{}');
+    return { supported: true, trusted: parsed.trusted === true, prompted: true, launcherPath: exe };
+  } catch (e) {
+    return { supported: true, trusted: false, error: e.message };
   }
 }
 

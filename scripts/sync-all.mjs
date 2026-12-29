@@ -1,11 +1,9 @@
 /**
- * sync-all.mjs —— 开发期热重载脚本（汉化引擎 + 外观设置菜单）
+ * sync-all.mjs —— 开发期全量热同步脚本
  *
  * 与 hot-sync.mjs 的分工：
- *   - hot-sync.mjs：只热重载 wallpaper.js + glass-theme.css
- *   - sync-all.mjs：热重载 i18n-engine.js + appearance-menu.js + index.js + glass-theme.css
- *
- * 流程：① 拷贝源文件到已安装插件目录 → ② 连接 CDP → ③ 在运行中的主窗口重新求值注入
+ *   - hot-sync.mjs：只热重载 wallpaper.js + boot-animation.js + index.js + glass-theme.css
+ *   - sync-all.mjs：增量同步全部客户端、Sidecar 与脚本文件，并触发主窗口刷新
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,14 +13,7 @@ import crypto from 'node:crypto';
 
 const targetPluginDir = path.join(process.env.USERPROFILE || os.homedir(), '.gemini', 'config', 'plugins', 'antigravity-skin');
 
-// 1. 同步文件到已部署的插件目录
 const filesToSync = [
-  'client/modules/i18n-engine.js',
-  'client/modules/agy-modal.js',
-  'client/modules/media-display-modal.js',
-  'client/modules/appearance-menu.js',
-  'client/modules/dashboard-settings.js',
-  'client/modules/wallpaper-library-ui.js',
   'client/modules/wallpaper.js',
   'client/modules/boot-animation.js',
   'client/styles/glass-theme.css',
@@ -35,6 +26,7 @@ const filesToSync = [
   'loadingOverlay.js',
   'provisionSplash.js',
   'scripts/platform-host.mjs',
+  'scripts/host-lifecycle.mjs',
   'scripts/mac-splash-launcher.swift',
   'scripts/win-splash-launcher.cs',
   'scripts/patch-boot-overlay.mjs',
@@ -45,6 +37,11 @@ const filesToSync = [
   'scripts/uninstall.mjs',
   // Sidecar 后端：拷贝后其内置 watchFile 会优雅退出并由宿主自动拉起最新逻辑
   'sidecars/skin-engine/main.mjs',
+  'sidecars/skin-engine/config.mjs',
+  'sidecars/skin-engine/host-bridge.mjs',
+  'sidecars/skin-engine/media-assets.mjs',
+  'sidecars/skin-engine/updater.mjs',
+  'sidecars/skin-engine/cdp-manager.mjs',
   'sidecars/skin-engine/wallpaper-library.mjs',
   'sidecars/skin-engine/scene-pkg.mjs',
   'sidecars/skin-engine/vendor/webwallgl.js',
@@ -79,7 +76,6 @@ for (const f of filesToSync) {
 
 console.log('🎉 所有插件核心文件已同步到系统插件目录！');
 
-// 2. 尝试通过 CDP 自动触发宿主热重载
 try {
   let cdpPort = 13257;
   const home = os.homedir();
@@ -104,7 +100,7 @@ try {
         const targets = JSON.parse(data);
         const page = targets.find(t => t.type === 'page' && t.url && t.url.startsWith('https://127.0.0.1:')) ||
                      targets.find(t => t.type === 'page' && !t.url.startsWith('data:') && !t.url.includes('devtools://'));
-        if (page && page.webSocketDebuggerUrl && typeof globalThis.WebSocket === 'function') {
+        if (page?.webSocketDebuggerUrl && typeof globalThis.WebSocket === 'function') {
           const ws = new globalThis.WebSocket(page.webSocketDebuggerUrl);
           ws.addEventListener('open', () => {
             ws.send(JSON.stringify({ id: 1, method: 'Page.reload', params: {} }));

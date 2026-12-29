@@ -146,6 +146,12 @@ function generateOverlayHtml(cfg, foregroundColor, backgroundColor) {
     backface-visibility: hidden;
     z-index: 1000;
   }
+  #boot-drag-bar {
+    position: fixed; top: 0; left: 90px; right: 90px; height: 38px;
+    -webkit-app-region: drag; app-region: drag;
+    z-index: 99998;
+    background: transparent;
+  }
   .status-pill {
     position: absolute; bottom: 28px; right: 32px;
     padding: 8px 18px; border-radius: 9999px;
@@ -246,6 +252,7 @@ function generateOverlayHtml(cfg, foregroundColor, backgroundColor) {
 </head>
 <body>
   <div id="boot-stage">
+    <div id="boot-drag-bar"></div>
     <video id="boot-vid" src="${vidUrl}" autoplay loop muted playsinline></video>
     <div id="boot-status" class="status-pill status-loading">
       <div class="spinner"></div>
@@ -479,10 +486,13 @@ function attachLoadingOverlay(win, foregroundColor, backgroundColor) {
     })()`;
 
     // 从源头杜绝前端渲染进程重复播放开机动画与纯黑防闪白残留 (BUG-024)
+    let suppressRendererBoot = null;
     if (isBootEnabled && win.webContents) {
-      const suppressRendererBoot = () => {
+      suppressRendererBoot = () => {
         try {
-          win.webContents.executeJavaScript(buildRendererBootSyncScript({ overlayActive: true })).catch(() => {});
+          if (win && !win.isDestroyed() && win.webContents) {
+            win.webContents.executeJavaScript(buildRendererBootSyncScript({ overlayActive: true })).catch(() => {});
+          }
         } catch (_) {}
       };
       try {
@@ -522,10 +532,16 @@ function attachLoadingOverlay(win, foregroundColor, backgroundColor) {
 
     let removed = false;
     let isHostReady = false;
+    let checkReadyTimer = null;
+    let nonBootFallbackTimer = null;
+    let hardRemoveFallbackTimer = null;
 
     const doRemove = () => {
       if (removed) return;
       removed = true;
+      if (checkReadyTimer) { clearInterval(checkReadyTimer); checkReadyTimer = null; }
+      if (nonBootFallbackTimer) { clearTimeout(nonBootFallbackTimer); nonBootFallbackTimer = null; }
+      if (hardRemoveFallbackTimer) { clearTimeout(hardRemoveFallbackTimer); hardRemoveFallbackTimer = null; }
 
       const cleanupNativeView = () => {
         win.__agyBootOverlayActive = false;
@@ -553,7 +569,15 @@ function attachLoadingOverlay(win, foregroundColor, backgroundColor) {
       try {
         win.off("resize", updateBounds);
         view.webContents.removeListener("before-input-event", onBeforeInput);
-        win.webContents.removeListener("before-input-event", onBeforeInput);
+        if (win && !win.isDestroyed() && win.webContents) {
+          win.webContents.removeListener("before-input-event", onBeforeInput);
+          if (suppressRendererBoot) {
+            win.webContents.removeListener('did-start-navigation', suppressRendererBoot);
+            win.webContents.removeListener('did-navigate', suppressRendererBoot);
+            win.webContents.removeListener('dom-ready', suppressRendererBoot);
+            win.webContents.removeListener('did-finish-load', suppressRendererBoot);
+          }
+        }
       } catch (_) {}
 
       // 核心时序原子化闭环 (BUG-024)：
@@ -640,7 +664,6 @@ function attachLoadingOverlay(win, foregroundColor, backgroundColor) {
     }
 
     // 深度极速就绪检测：1.5 ~ 2 秒极速判定，绝不卡死
-    let checkReadyTimer = null;
     const startHostReadyCheck = () => {
       if (checkReadyTimer || isHostReady) return;
       const startTime = Date.now();
@@ -726,11 +749,11 @@ function attachLoadingOverlay(win, foregroundColor, backgroundColor) {
     } else {
       win.webContents.once("dom-ready", doRemove);
       win.webContents.once("did-finish-load", doRemove);
-      setTimeout(doRemove, 1000);
+      nonBootFallbackTimer = setTimeout(doRemove, 1000);
     }
 
     // 全局防假死 12 秒保底强制移除
-    setTimeout(doRemove, 12000);
+    hardRemoveFallbackTimer = setTimeout(doRemove, 12000);
 
   } catch (e) {
     console.error("[Loading Overlay Error]", e);

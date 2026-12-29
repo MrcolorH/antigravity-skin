@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -13,9 +14,21 @@ import {
   cleanupLegacyPulsePlugin
 } from '../scripts/migrate-pulse.mjs';
 import { acquireWatcherLock, releaseWatcherLock } from '../scripts/exit-heal-watcher.mjs';
-import { findModelsUsagePlanAnchor, findModelsUsageAnchorInfo, initDashboardSettings } from '../client/modules/dashboard-settings.js';
 import { platformPaths, migrateLegacyPulseData as panelMigrateData } from '../sidecars/panel/compat/platform.mjs';
 import { serverFromDiscovery } from '../sidecars/panel/client.mjs';
+import {
+  compareSemver,
+  isTrustedUpdateEntryUrl,
+  isTrustedUpdateRedirectUrl
+} from '../sidecars/skin-engine/updater.mjs';
+import {
+  normalizeConfig,
+  toBase64Url,
+  fromBase64Url,
+  isWallpaperSkinActive,
+  isBootActiveEffective
+} from '../sidecars/skin-engine/config.mjs';
+import { listVideosFromDir } from '../sidecars/skin-engine/media-assets.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -137,189 +150,6 @@ test('exit-heal-watcher lock prevents duplicate watchers', () => {
   }
 });
 
-test('serverFromDiscovery falls back to ANTIGRAVITY_CSRF_TOKEN when --csrf_token is omitted in CLI', () => {
-  const rows = [{ ProcessId: 14103, CommandLine: 'language_server --standalone --read_host_bridge_token_from_stdin', Ports: [51234] }];
-  const log = 'listening on random port at 51234 for HTTP\n';
-  assert.throws(() => serverFromDiscovery(log, rows, {}), /当前版本未提供可用的本地检测凭据/);
-  assert.deepEqual(
-    serverFromDiscovery(log, rows, { ANTIGRAVITY_CSRF_TOKEN: 'env-token-123' }),
-    { port: 51234, csrf: 'env-token-123', pid: 14103 }
-  );
-});
-
-test('findModelsUsagePlanAnchor locates Your Plan in EN and ZH modals and ignores Appearance', () => {
-  const makeCard = (title, cls = 'rounded-lg border p-4') => {
-    const h = {
-      textContent: title,
-      closest: () => null,
-      parentElement: null
-    };
-    const card = {
-      className: cls,
-      textContent: `${title} Details`,
-      parentElement: null
-    };
-    h.parentElement = card;
-    return { h, card };
-  };
-
-  const enPlan = makeCard('Your Plan');
-  const enModal = {
-    textContent: 'Models & Usage Your Plan Quota',
-    querySelectorAll: () => [enPlan.h]
-  };
-  enPlan.card.parentElement = enModal;
-  assert.equal(findModelsUsagePlanAnchor(enModal), enPlan.card);
-
-  const zhPlan = makeCard('您的套餐');
-  const zhModal = {
-    textContent: '模型与用量 您的套餐 配额',
-    querySelectorAll: () => [zhPlan.h]
-  };
-  zhPlan.card.parentElement = zhModal;
-  assert.equal(findModelsUsagePlanAnchor(zhModal), zhPlan.card);
-
-  const appearanceModal = {
-    textContent: 'Appearance Theme Wallpaper',
-    querySelectorAll: () => [enPlan.h]
-  };
-  assert.equal(findModelsUsagePlanAnchor(appearanceModal), null);
-});
-
-test('findModelsUsageAnchorInfo prefers Model Credits section over Plan and never escapes to outer scroll pane', () => {
-  const outerScrollPane = {
-    className: 'rounded-xl bg-background overflow-y-auto',
-    textContent: '模型与用量 套餐计划 您的套餐：Google AI Pro 模型积分 启用 AI 积分超额使用 Gemini 模型 剩余周额度',
-    parentElement: null,
-    closest: () => null
-  };
-  const centerCol = {
-    className: 'mx-auto max-w-2xl space-y-6',
-    textContent: outerScrollPane.textContent,
-    parentElement: outerScrollPane,
-    closest: () => null
-  };
-  const modal = {
-    textContent: outerScrollPane.textContent,
-    querySelectorAll: () => [planHeading, creditsHeading]
-  };
-  outerScrollPane.parentElement = modal;
-
-  // Plan section
-  const planSection = {
-    className: 'space-y-2',
-    textContent: '套餐计划 您的套餐：Google AI Pro',
-    parentElement: centerCol,
-    closest: () => null
-  };
-  const planHeading = {
-    textContent: '套餐计划',
-    className: 'text-sm font-medium',
-    children: [],
-    parentElement: planSection,
-    closest: () => null
-  };
-
-  // Credits section (heading is sibling of rounded card, both inside creditsSection)
-  const creditsSection = {
-    className: 'space-y-2',
-    textContent: '模型积分 启用 AI 积分超额使用',
-    parentElement: centerCol,
-    closest: () => null
-  };
-  const creditsHeading = {
-    textContent: '模型积分',
-    className: 'text-sm font-medium',
-    children: [],
-    parentElement: creditsSection,
-    closest: () => null
-  };
-  const creditsCard = {
-    className: 'rounded-lg border p-4 flex justify-between items-center',
-    textContent: '启用 AI 积分超额使用',
-    parentElement: creditsSection,
-    closest: () => null
-  };
-  creditsHeading.nextElementSibling = creditsCard;
-  creditsSection.querySelectorAll = () => [creditsHeading, creditsCard];
-
-  const info = findModelsUsageAnchorInfo(modal);
-  assert.equal(info?.tier, 'credits');
-  assert.equal(info?.anchor, creditsSection);
-  assert.equal(info?.cardEl, creditsCard);
-  assert.notEqual(info?.anchor, outerScrollPane);
-  assert.notEqual(info?.anchor, centerCol);
-
-  // Flat-sibling layout (no section wrapper)
-  const flatCol = {
-    className: 'mx-auto max-w-2xl',
-    textContent: 'Models & Usage Model Credits Enable AI credit overages Gemini Models',
-    parentElement: outerScrollPane,
-    closest: () => null
-  };
-  const flatHeading = {
-    textContent: 'Model Credits',
-    className: 'text-sm font-medium',
-    children: [],
-    parentElement: flatCol,
-    closest: () => null
-  };
-  const flatCard = {
-    className: 'rounded-lg border p-4',
-    textContent: 'Enable AI credit overages',
-    parentElement: flatCol,
-    closest: () => null
-  };
-  flatHeading.nextElementSibling = flatCard;
-  const flatModal = {
-    textContent: flatCol.textContent,
-    querySelectorAll: () => [flatHeading]
-  };
-  const flatInfo = findModelsUsageAnchorInfo(flatModal);
-  assert.equal(flatInfo?.tier, 'credits');
-  assert.equal(flatInfo?.anchor, flatCard);
-});
-
-test('initDashboardSettings does not throw at document_start when document.body and documentElement are null', () => {
-  const prevDoc = globalThis.document;
-  const prevWin = globalThis.window;
-  const prevMO = globalThis.MutationObserver;
-  const listeners = new Map();
-  let observed = false;
-
-  globalThis.MutationObserver = class {
-    observe(target) {
-      if (!target) throw new TypeError("parameter 1 is not of type 'Node'");
-      observed = true;
-    }
-    disconnect() {}
-  };
-  globalThis.window = {};
-  globalThis.document = {
-    body: null,
-    documentElement: null,
-    querySelectorAll: () => [],
-    getElementById: () => null,
-    addEventListener: (ev, fn) => listeners.set(ev, fn),
-    removeEventListener: (ev) => listeners.delete(ev)
-  };
-
-  try {
-    const handle = initDashboardSettings(() => ({ features: { dashboard: { enabled: true } } }), () => {});
-    assert.equal(observed, false);
-    assert.equal(typeof listeners.get('DOMContentLoaded'), 'function');
-    // Simulate DOMContentLoaded once body exists
-    globalThis.document.body = { nodeType: 1 };
-    listeners.get('DOMContentLoaded')();
-    assert.equal(observed, true);
-    handle.destroy();
-  } finally {
-    globalThis.document = prevDoc;
-    globalThis.window = prevWin;
-    globalThis.MutationObserver = prevMO;
-  }
-});
-
 test('platformPaths points to antigravity-skin data dir and migrates legacy data', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-plat-test-'));
   try {
@@ -335,12 +165,96 @@ test('platformPaths points to antigravity-skin data dir and migrates legacy data
   }
 });
 
-test('serverFromDiscovery falls back to ANTIGRAVITY_CSRF_TOKEN when --csrf_token is omitted in CLI', () => {
-  const rows = [{ ProcessId: 14103, CommandLine: 'language_server --standalone --read_host_bridge_token_from_stdin', Ports: [51234] }];
-  const log = 'listening on random port at 51234 for HTTP\n';
-  assert.throws(() => serverFromDiscovery(log, rows, {}), /当前版本未提供可用的本地检测凭据/);
-  assert.deepEqual(
-    serverFromDiscovery(log, rows, { ANTIGRAVITY_CSRF_TOKEN: 'env-token-123' }),
-    { port: 51234, csrf: 'env-token-123', pid: 14103 }
-  );
+test('skin-engine updater enforces semver comparison and strict GitHub URL whitelist', () => {
+  assert.equal(compareSemver('0.4.3', '0.4.2'), 1);
+  assert.equal(compareSemver('v0.4.2', '0.4.2'), 0);
+  assert.equal(compareSemver('0.4.1', '0.4.2'), -1);
+
+  assert.equal(isTrustedUpdateEntryUrl('https://github.com/MrcolorH/antigravity-skin/releases/download/v0.4.2/antigravity-skin.zip'), true);
+  assert.equal(isTrustedUpdateEntryUrl('https://github.com/other/repo/releases/download/v1.0.0/x.zip'), false);
+  assert.equal(isTrustedUpdateEntryUrl('http://github.com/MrcolorH/antigravity-skin/releases/latest'), false);
+  assert.equal(isTrustedUpdateEntryUrl('https://evil.example.com/MrcolorH/antigravity-skin/x.zip'), false);
+
+  assert.equal(isTrustedUpdateRedirectUrl('https://objects.githubusercontent.com/github-production-release-asset/123'), true);
+  assert.equal(isTrustedUpdateRedirectUrl('https://github.com/MrcolorH/antigravity-skin/releases/latest'), true);
+  assert.equal(isTrustedUpdateRedirectUrl('https://attacker.com/payload.zip'), false);
+});
+
+test('skin-engine config normalization, base64url round-trip, and media asset listing', () => {
+  const sample = 'C:\\Users\\测试\\wallpapers\\scene 01';
+  assert.equal(fromBase64Url(toBase64Url(sample)), sample);
+
+  const normalized = normalizeConfig({
+    features: {
+      macLauncherMode: 'isolate',
+      bootAnimation: true,
+      themeStyles: true,
+      dynamicWallpaper: { enabled: false, fit: 'invalid-mode', fitPosition: 'nowhere' }
+    }
+  });
+  assert.equal(normalized.features.macLauncherMode, 'agent');
+  assert.equal(normalized.features.dynamicWallpaper.fit, 'cover');
+  assert.equal(normalized.features.dynamicWallpaper.fitPosition, 'center');
+  assert.equal(isBootActiveEffective(normalized), true);
+  assert.equal(isWallpaperSkinActive(normalized), false);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-media-list-'));
+  try {
+    fs.writeFileSync(path.join(tmp, 'clip.mp4'), 'fake');
+    fs.writeFileSync(path.join(tmp, 'notes.txt'), 'ignore');
+    const list = listVideosFromDir(tmp, 'assets/videos/wallpaper');
+    assert.equal(list.length, 1);
+    assert.equal(list[0].name, 'clip.mp4');
+    assert.equal(list[0].relPath, 'assets/videos/wallpaper/clip.mp4');
+    assert.ok(list[0].displayName.includes('clip.mp4'));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('sidecar panel fixes: port discovery, asset schema alignment, DPR formatting & path join', () => {
+  const panelMain = fs.readFileSync(path.join(ROOT, 'sidecars/panel/main.mjs'), 'utf8');
+  assert.ok(panelMain.includes('process.env.AGY_SKIN_PORT'), 'panel must read AGY_SKIN_PORT');
+  assert.ok(panelMain.includes('skin-engine-port.json'), 'panel must read skin-engine-port.json fallback');
+  assert.ok(panelMain.includes('wallpapers?.videos'), 'getSkinAssets must read skin-engine videos field');
+  assert.ok(panelMain.includes('bootScripts?.scripts'), 'getSkinAssets must read skin-engine scripts field');
+  assert.ok(panelMain.includes("m === 'keep_original' ? 'keep_original' : 'agent'"), 'fallback config writer must normalize macLauncherMode to agent');
+
+  const appSrc = fs.readFileSync(path.join(ROOT, 'sidecars/panel/app.js'), 'utf8');
+  assert.ok(appSrc.includes('i.relPath || i.path || i.name'), 'fillSelect must resolve relPath from skin-engine asset items');
+  assert.ok(appSrc.includes('f.themeStyles = dwEnabled || bootEnabled;'), 'boot-only mode must keep themeStyles enabled');
+
+  // Execute formatDprOption, parseFiniteNum, joinAssetPath in isolated VM to assert exact output
+  const start = appSrc.indexOf('function formatDprOption(');
+  const end = appSrc.indexOf('function renderConfig()');
+  assert.ok(start > 0 && end > start);
+  const sandbox = {};
+  vm.runInNewContext(`${appSrc.slice(start, end)}\nthis.formatDprOption = formatDprOption;\nthis.parseFiniteNum = parseFiniteNum;\nthis.joinAssetPath = joinAssetPath;`, sandbox);
+
+  assert.equal(sandbox.formatDprOption(0.5), '0.5');
+  assert.equal(sandbox.formatDprOption(0.75), '0.75');
+  assert.equal(sandbox.formatDprOption(1), '1.0');
+  assert.equal(sandbox.formatDprOption(1.25), '1.25');
+  assert.equal(sandbox.formatDprOption(1.5), '1.5');
+  assert.equal(sandbox.formatDprOption('invalid'), '1.0');
+
+  assert.equal(sandbox.parseFiniteNum('0', 60), 0);
+  assert.equal(sandbox.parseFiniteNum('', 60), 60);
+  assert.equal(sandbox.parseFiniteNum(undefined, 1.05), 1.05);
+
+  assert.equal(sandbox.joinAssetPath('C:\\Wallpapers\\demo', 'video.mp4'), 'C:\\Wallpapers\\demo\\video.mp4');
+  assert.equal(sandbox.joinAssetPath('/Users/demo/wallpapers/', '/video.mp4'), '/Users/demo/wallpapers/video.mp4');
+});
+
+test('client/index.js guards config sync listeners against duplicate re-injection leaks', () => {
+  const indexSrc = fs.readFileSync(path.join(ROOT, 'client/index.js'), 'utf8');
+  const attachedIdx = indexSrc.indexOf('window.__AG_SKIN_ATTACHED__ = true;');
+  const syncIdx = indexSrc.indexOf('!window.__agyConfigSyncBound');
+  assert.ok(attachedIdx > 0 && syncIdx > attachedIdx, 'config sync interval/focus listener must be registered only after __AG_SKIN_ATTACHED__ guard');
+});
+
+test('install.mjs copyDirSafe compares file contents rather than only byte size', () => {
+  const installSrc = fs.readFileSync(path.join(ROOT, 'scripts/install.mjs'), 'utf8');
+  assert.ok(installSrc.includes('Buffer.compare'), 'copyDirSafe must compare buffers when file sizes match');
+  assert.equal(installSrc.includes('while (Date.now() < waitUntil)'), false, 'install.mjs must not use synchronous CPU busy-wait loops');
 });

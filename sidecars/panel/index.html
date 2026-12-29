@@ -104,6 +104,20 @@
               <option value="keep_original" data-t="macModeKeep">保留独立启动器 (Antigravity Skin)</option>
             </select>
           </div>
+          <label class="toggle-row" id="mac-seamless-drag-row" hidden>
+            <span><strong data-t="macSeamlessDragTitle">开屏 0 秒丝滑直拖 (辅助功能)</strong><small data-t="macSeamlessDragDesc">默认零权限模式 (路线 A)；开启并授权一次辅助功能后支持 0 秒直拖并实时对齐主窗 (路线 B)</small></span>
+            <input type="checkbox" id="cfg-macSplashSeamlessDrag">
+          </label>
+          <div class="signature-row" id="mac-ax-row" hidden>
+            <div class="signature-meta">
+              <span class="update-ver-label" data-t="macAxLabel">辅助功能权限</span>
+              <span class="status-pill" id="mac-ax-pill">待检测</span>
+            </div>
+            <div class="update-actions">
+              <button type="button" id="mac-ax-auth-btn" class="btn btn-xs btn-accent" data-t="macAxAuthBtn">授权辅助功能</button>
+              <button type="button" id="mac-ax-recheck-btn" class="btn btn-xs" data-t="macAxRecheckBtn">刷新</button>
+            </div>
+          </div>
           <div class="field-row" id="mac-dock-pin-row" hidden>
             <label data-t="pinDockLabel">程序坞快捷入口</label>
             <button type="button" id="pin-dock-btn" class="btn btn-xs" data-t="pinDockBtn">一键固定到程序坞</button>
@@ -127,8 +141,8 @@
         </div>
         <div class="setting-list">
           <label class="toggle-row">
-            <span><strong data-t="chineseLoc">界面汉化 (中文)</strong><small data-t="chineseLocDesc">切换界面与看板语言</small></span>
-            <input type="checkbox" id="cfg-chineseLocalization">
+            <span><strong data-t="chineseLoc">插件与看板语言 (中文)</strong><small data-t="chineseLocDesc">切换控制面板与内嵌看板显示语言</small></span>
+            <input type="checkbox" id="cfg-chineseLocalization" checked>
           </label>
           <div class="field-row" id="chat-style-row">
             <label for="cfg-chatStyleMode" data-t="chatStyle">对话气泡样式</label>
@@ -139,7 +153,7 @@
           </div>
           <label class="toggle-row">
             <span><strong data-t="inlineDash">对话栏内嵌看板</strong><small data-t="inlineDashDesc">在输入框旁显示轻量指标条</small></span>
-            <input type="checkbox" id="cfg-dashboardInline">
+            <input type="checkbox" id="cfg-dashboardInline" checked>
           </label>
         </div>
       </section>

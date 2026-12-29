@@ -266,7 +266,7 @@ elif [ "$(uname -s)" = "Darwin" ]; then
     AGENT_READY=0
     if [ "$MAC_LAUNCHER_MODE" = "agent" ] && [ -n "$REAL_APP" ] && xcode-select -p >/dev/null 2>&1 && command -v swiftc >/dev/null 2>&1 && [ -f "$TARGET_DIR/scripts/mac-splash-launcher.swift" ]; then
         mkdir -p "$AGENT_APP/Contents/MacOS" "$AGENT_APP/Contents/Resources" "$HOME/Library/LaunchAgents" 2>/dev/null || true
-        if swiftc -O -framework AppKit -framework WebKit "$TARGET_DIR/scripts/mac-splash-launcher.swift" -o "$AGENT_APP/Contents/MacOS/AntigravityLauncher" 2>/dev/null; then
+        if swiftc -O -framework AppKit -framework WebKit -framework ApplicationServices "$TARGET_DIR/scripts/mac-splash-launcher.swift" -o "$AGENT_APP/Contents/MacOS/AntigravityLauncher" 2>/dev/null; then
             chmod +x "$AGENT_APP/Contents/MacOS/AntigravityLauncher" 2>/dev/null || true
             python3 -c "
 import json, plistlib, shutil, os

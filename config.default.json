@@ -3,6 +3,7 @@
   "features": {
     "kernelInjection": false,
     "macLauncherMode": "agent",
+    "macSplashSeamlessDrag": false,
     "bootAnimation": false,
     "bootAnimationConfig": {
       "type": "video",
