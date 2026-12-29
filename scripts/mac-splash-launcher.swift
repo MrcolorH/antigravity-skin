@@ -6,10 +6,21 @@ import Foundation
 import WebKit
 
 // Fast CLI helpers invoked strictly on explicit user action from Sidecar panel (never during normal startup)
+func writeAxResultAndExit(_ json: String) -> Never {
+  if let idx = CommandLine.arguments.firstIndex(of: "--ax-out"), idx + 1 < CommandLine.arguments.count {
+    let outPath = CommandLine.arguments[idx + 1]
+    let tmpPath = outPath + ".tmp"
+    try? json.write(toFile: tmpPath, atomically: true, encoding: .utf8)
+    _ = rename(tmpPath, outPath)
+  }
+  print(json)
+  fflush(stdout)
+  exit(0)
+}
+
 if CommandLine.arguments.contains("--check-accessibility") {
   let trusted = AXIsProcessTrusted()
-  print("{\"trusted\":\(trusted ? "true" : "false")}")
-  exit(0)
+  writeAxResultAndExit("{\"trusted\":\(trusted ? "true" : "false")}")
 }
 if CommandLine.arguments.contains("--request-accessibility") {
   let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
@@ -17,8 +28,7 @@ if CommandLine.arguments.contains("--request-accessibility") {
   if !trusted, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
     NSWorkspace.shared.open(url)
   }
-  print("{\"trusted\":\(trusted ? "true" : "false"),\"prompted\":true}")
-  exit(0)
+  writeAxResultAndExit("{\"trusted\":\(trusted ? "true" : "false"),\"prompted\":true}")
 }
 
 struct LauncherConfig: Decodable {

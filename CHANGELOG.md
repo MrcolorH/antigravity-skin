@@ -8,6 +8,7 @@
 
 | 版本 | 发布重点 | 详细说明 |
 | :--- | :--- | :--- |
+| **v0.5.2** | 修复 macOS 辅助功能权限已勾选但面板仍显示「未授权」的 TCC 进程归属问题（改用 LaunchServices 独立校验/申请 `AntigravitySkinAgent`），新增启动器构建签名指纹复用防止后续普通更新导致辅助功能授权失效，并补全 `platform-host.mjs` 热重启监听 | [RELEASE_v0.5.2.md](docs/releases/RELEASE_v0.5.2.md) |
 | **v0.5.1** | 修复宽屏下 Markdown 表格左右被裁切、展示不全的问题（移除对 `[data-markdown-root]` 的 `contain: layout paint` 误命中，恢复原生 `.md-table-bleed` 宽屏破栏与列宽测量，并适配气泡卡片模式内收敛横向滚动） | [RELEASE_v0.5.1.md](docs/releases/RELEASE_v0.5.1.md) |
 | **v0.5.0** | 全仓架构模块化重构、彻底移除已不需要的宿主 DOM 汉化引擎（包体与注入载荷大幅瘦身）、macOS 开屏启动器三线并行（路线 A 原生 CDP 抢跑铺黑与拖拽代理、路线 B 可选辅助功能 0 秒直拖、路线 C 内核注入顶部拖拽条）及多项隐藏 Bug 与泄漏修复 | [RELEASE_v0.5.0.md](docs/releases/RELEASE_v0.5.0.md) |
 | **v0.4.2** | 修复长文本用户提问气泡底部溢出与缺少折叠按钮问题，调优浅色/深色壁纸下侧边栏透明度，强化右键/弹出菜单实时汉化与 macOS 启动过渡窗交接稳定性 | [RELEASE_v0.4.2.md](docs/releases/RELEASE_v0.4.2.md) |

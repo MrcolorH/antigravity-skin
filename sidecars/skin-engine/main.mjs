@@ -101,14 +101,18 @@ if (typeof WebSocket === 'undefined' && !process.env.__AG_WS_SPAWNED) {
 } else {
   ensureAssetDirs();
 
-  // Auto hot-restart when any skin-engine module is updated on disk
-  for (const modFile of ['main.mjs', 'config.mjs', 'host-bridge.mjs', 'media-assets.mjs', 'updater.mjs', 'cdp-manager.mjs']) {
+  // Auto hot-restart when any skin-engine module or shared platform-host is updated on disk
+  const watchTargets = [
+    ...['main.mjs', 'config.mjs', 'host-bridge.mjs', 'media-assets.mjs', 'updater.mjs', 'cdp-manager.mjs'].map(f => path.join(__dirname, f)),
+    path.resolve(__dirname, '..', '..', 'scripts', 'platform-host.mjs')
+  ];
+  for (const target of watchTargets) {
     try {
-      const target = path.join(__dirname, modFile);
       if (fs.existsSync(target)) {
+        const label = path.basename(target);
         fs.watchFile(target, { interval: 1000 }, (curr, prev) => {
           if (curr.mtimeMs !== prev.mtimeMs) {
-            console.log(`[Skin Engine] ${modFile} updated on disk. Exiting to trigger host auto-restart...`);
+            console.log(`[Skin Engine] ${label} updated on disk. Exiting to trigger host auto-restart...`);
             process.exit(0);
           }
         });

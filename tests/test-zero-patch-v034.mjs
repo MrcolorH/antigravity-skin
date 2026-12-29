@@ -54,8 +54,8 @@ test('v0.3.4: manifests and config defaults enforce zero-patch default', () => {
   const plugin = JSON.parse(readText('plugin.json'));
   const defCfg = JSON.parse(readText('config.default.json'));
 
-  assert.equal(pkg.version, '0.5.1');
-  assert.equal(plugin.version, '0.5.1');
+  assert.equal(pkg.version, '0.5.2');
+  assert.equal(plugin.version, '0.5.2');
   assert.equal(defCfg.features.kernelInjection, false);
   assert.equal(defCfg.features.macLauncherMode, 'agent');
   assert.equal(defCfg.features.macSplashSeamlessDrag, false);
@@ -447,6 +447,11 @@ test('splash launcher: seamless drag sync, hide/minimize coupling, and zero over
 
   const panelHtml = readText('sidecars/panel/index.html');
   assert.ok(panelHtml.includes('id="cfg-macSplashSeamlessDrag"') && panelHtml.includes('id="mac-ax-auth-btn"'), 'Sidecar panel must expose opt-in Route B toggle and auth button');
+
+  const platformHostSrc = readText('scripts/platform-host.mjs');
+  assert.ok(platformHostSrc.includes("'/usr/bin/open'") && platformHostSrc.includes("'--ax-out'"), 'macOS Accessibility checks must run via LaunchServices open so TCC attributes to AntigravitySkinAgent instead of Antigravity.app');
+  assert.ok(platformHostSrc.includes('.agy-launcher-build-hash') && platformHostSrc.includes('computeMacLauncherBuildHash'), 'macOS launcher builder must reuse unchanged signed bundle so Accessibility CDHash is preserved across non-Swift updates');
+  assert.ok(swiftSrc.includes('--ax-out') && swiftSrc.includes('writeAxResultAndExit'), 'mac-splash-launcher.swift must support atomic --ax-out result file for LaunchServices Accessibility checks');
 
   if (process.platform === 'darwin') {
     const { execFileSync } = await import('node:child_process');

@@ -920,6 +920,20 @@ function compileSwiftSplashBinary(swiftSrc, outBin) {
   return false;
 }
 
+function computeMacLauncherBuildHash({ swiftSrc, plistContent, launcherConfigContent, bundleId }) {
+  const h = crypto.createHash('sha256');
+  h.update(String(bundleId || ''));
+  h.update('\0');
+  h.update(String(plistContent || ''));
+  h.update('\0');
+  h.update(String(launcherConfigContent || ''));
+  h.update('\0');
+  if (swiftSrc && fs.existsSync(swiftSrc)) {
+    h.update(fs.readFileSync(swiftSrc));
+  }
+  return h.digest('hex');
+}
+
 function buildMacSplashBundleInto({
   realAppPath,
   origPlist,
@@ -937,6 +951,32 @@ function buildMacSplashBundleInto({
       path.join(getDefaultPluginRoot(home), 'scripts', 'mac-splash-launcher.swift')
     ];
     const swiftSrc = swiftCandidates.find(p => fs.existsSync(p));
+    const launcherConfigContent = JSON.stringify({ realAppPath, pluginRoot: getDefaultPluginRoot(home) }, null, 2);
+    const swiftPlistContent = buildMacLauncherInfoPlist(origPlist, { name, executable: 'AntigravityLauncher', bundleId });
+    const expectedBuildHash = swiftSrc
+      ? computeMacLauncherBuildHash({ swiftSrc, plistContent: swiftPlistContent, launcherConfigContent, bundleId })
+      : '';
+
+    // 保留已有有效签名：若 Swift 源码与配置均未变更，跳过重编重签，避免 ad-hoc CDHash 变化导致用户已授的辅助功能权限失效
+    if (expectedBuildHash && fs.existsSync(targetPath) && isLauncherAppBundle(targetPath)) {
+      const existingExe = path.join(targetPath, 'Contents', 'MacOS', 'AntigravityLauncher');
+      const existingHashFile = path.join(targetPath, 'Contents', 'Resources', '.agy-launcher-build-hash');
+      if (fs.existsSync(existingExe) && fs.existsSync(existingHashFile)) {
+        try {
+          const existingHash = fs.readFileSync(existingHashFile, 'utf8').trim();
+          if (existingHash === expectedBuildHash) {
+            const verify = spawnSync('codesign', ['--verify', '--deep', '--strict', targetPath], {
+              stdio: 'ignore',
+              timeout: 3000
+            });
+            if (verify.status === 0) {
+              return { ok: true, builtNativeSwift: true, executable: 'AntigravityLauncher', reusedExisting: true };
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
     let compiledExec = 'droplet';
     const swiftBin = path.join(tmpOutApp, 'Contents', 'MacOS', 'AntigravityLauncher');
     const builtNativeSwift = compileSwiftSplashBinary(swiftSrc, swiftBin);
@@ -968,14 +1008,13 @@ function buildMacSplashBundleInto({
       }
     }
     fs.writeFileSync(path.join(outResDir, '.agy-launcher-marker'), bundleId, 'utf8');
-    fs.writeFileSync(
-      path.join(outResDir, 'launcher-config.json'),
-      JSON.stringify({ realAppPath, pluginRoot: getDefaultPluginRoot(home) }, null, 2),
-      'utf8'
-    );
+    if (builtNativeSwift && expectedBuildHash) {
+      fs.writeFileSync(path.join(outResDir, '.agy-launcher-build-hash'), expectedBuildHash, 'utf8');
+    }
+    fs.writeFileSync(path.join(outResDir, 'launcher-config.json'), launcherConfigContent, 'utf8');
     fs.writeFileSync(
       path.join(tmpOutApp, 'Contents', 'Info.plist'),
-      buildMacLauncherInfoPlist(origPlist, { name, executable: compiledExec, bundleId }),
+      builtNativeSwift ? swiftPlistContent : buildMacLauncherInfoPlist(origPlist, { name, executable: compiledExec, bundleId }),
       'utf8'
     );
     try { execFileSync('xattr', ['-cr', tmpOutApp], { stdio: 'ignore' }); } catch (_) {}
@@ -998,28 +1037,80 @@ function buildMacSplashBundleInto({
   }
 }
 
-export function resolveMacLauncherExecutable(home = os.homedir()) {
+export function resolveMacLauncherBundle(home = os.homedir()) {
   if (process.platform !== 'darwin') return '';
   const { agentApp, keepOriginalLauncher } = getMacIsolationPaths(home);
   for (const appPath of [agentApp, keepOriginalLauncher]) {
     const exe = path.join(appPath, 'Contents', 'MacOS', 'AntigravityLauncher');
-    if (fs.existsSync(exe)) return exe;
+    if (fs.existsSync(exe)) return appPath;
   }
   return '';
+}
+
+export function resolveMacLauncherExecutable(home = os.homedir()) {
+  const bundle = resolveMacLauncherBundle(home);
+  return bundle ? path.join(bundle, 'Contents', 'MacOS', 'AntigravityLauncher') : '';
+}
+
+function sleepSyncMs(ms) {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  } catch (_) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {}
+  }
+}
+
+// 必须经由 macOS LaunchServices (`/usr/bin/open -n -g <app>`) 启动校验/请求：
+// 若由 Node 子进程直接 spawnSync，macOS TCC 会将 Responsible Process 归属到宿主 Antigravity.app，
+// 导致实际校验和授权弹窗针对的不是 AntigravitySkinAgent.app 本身。
+function runMacLauncherAxViaLaunchServices(appBundle, flag, timeoutMs = 3000) {
+  const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const axOutFile = path.join(os.tmpdir(), `agy-ax-out-${token}.json`);
+  const stdoutFile = path.join(os.tmpdir(), `agy-ax-stdout-${token}.json`);
+  try {
+    spawnSync(
+      '/usr/bin/open',
+      ['-n', '-g', '-o', stdoutFile, appBundle, '--args', flag, '--ax-out', axOutFile],
+      { encoding: 'utf8', timeout: timeoutMs }
+    );
+    const deadline = Date.now() + Math.min(timeoutMs, 2500);
+    while (Date.now() < deadline) {
+      for (const candidate of [axOutFile, stdoutFile]) {
+        if (fs.existsSync(candidate)) {
+          const raw = fs.readFileSync(candidate, 'utf8').trim();
+          if (raw.startsWith('{') && raw.endsWith('}')) {
+            return JSON.parse(raw);
+          }
+        }
+      }
+      sleepSyncMs(25);
+    }
+    return null;
+  } finally {
+    try { fs.rmSync(axOutFile, { force: true }); } catch (_) {}
+    try { fs.rmSync(`${axOutFile}.tmp`, { force: true }); } catch (_) {}
+    try { fs.rmSync(stdoutFile, { force: true }); } catch (_) {}
+  }
 }
 
 export function checkMacLauncherAccessibility({ home = os.homedir() } = {}) {
   if (process.platform !== 'darwin') {
     return { supported: false, trusted: false };
   }
-  const exe = resolveMacLauncherExecutable(home);
-  if (!exe) {
+  const bundle = resolveMacLauncherBundle(home);
+  const exe = bundle ? path.join(bundle, 'Contents', 'MacOS', 'AntigravityLauncher') : '';
+  if (!bundle || !exe) {
     return { supported: true, trusted: false, missingLauncher: true };
   }
   try {
+    const parsed = runMacLauncherAxViaLaunchServices(bundle, '--check-accessibility', 3000);
+    if (parsed && typeof parsed.trusted === 'boolean') {
+      return { supported: true, trusted: parsed.trusted === true, launcherPath: exe };
+    }
     const res = spawnSync(exe, ['--check-accessibility'], { encoding: 'utf8', timeout: 3000 });
-    const parsed = JSON.parse(String(res.stdout || '').trim() || '{}');
-    return { supported: true, trusted: parsed.trusted === true, launcherPath: exe };
+    const fallback = JSON.parse(String(res.stdout || '').trim() || '{}');
+    return { supported: true, trusted: fallback.trusted === true, launcherPath: exe };
   } catch (e) {
     return { supported: true, trusted: false, error: e.message };
   }
@@ -1029,14 +1120,19 @@ export function requestMacLauncherAccessibility({ home = os.homedir() } = {}) {
   if (process.platform !== 'darwin') {
     return { supported: false, trusted: false };
   }
-  const exe = resolveMacLauncherExecutable(home);
-  if (!exe) {
+  const bundle = resolveMacLauncherBundle(home);
+  const exe = bundle ? path.join(bundle, 'Contents', 'MacOS', 'AntigravityLauncher') : '';
+  if (!bundle || !exe) {
     return { supported: true, trusted: false, missingLauncher: true, error: '未找到 macOS 启动器，请先修复或重新安装启动器' };
   }
   try {
+    const parsed = runMacLauncherAxViaLaunchServices(bundle, '--request-accessibility', 5000);
+    if (parsed && typeof parsed.trusted === 'boolean') {
+      return { supported: true, trusted: parsed.trusted === true, prompted: true, launcherPath: exe };
+    }
     const res = spawnSync(exe, ['--request-accessibility'], { encoding: 'utf8', timeout: 5000 });
-    const parsed = JSON.parse(String(res.stdout || '').trim() || '{}');
-    return { supported: true, trusted: parsed.trusted === true, prompted: true, launcherPath: exe };
+    const fallback = JSON.parse(String(res.stdout || '').trim() || '{}');
+    return { supported: true, trusted: fallback.trusted === true, prompted: true, launcherPath: exe };
   } catch (e) {
     return { supported: true, trusted: false, error: e.message };
   }
