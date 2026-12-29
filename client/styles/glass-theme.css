@@ -2293,8 +2293,9 @@ div.whitespace-nowrap.text-secondary-foreground:not(:has([data-testid="breadcrum
   flex-shrink: 0 !important;
 }
 
-/* 6. HTML/Markdown 表格与代码透明轻量化 + 宽表格平滑横向滚动修复 */
-div:has(> table) {
+/* 6. HTML/Markdown 表格与代码透明轻量化 + 原生宽表格破栏/气泡收敛兼容 */
+/* 仅对非原生 .md-table-scroll/.md-table-modal-scroll 的旧版表格容器兜底横向滚动，保留原生表格滚动条与弹窗纵向滚动 */
+div:not(.md-table-scroll):not(.md-table-modal-scroll):has(> table:not(.md-table-el):not(.md-table-modal-el)) {
   display: block !important;
   width: 100% !important;
   max-width: 100% !important;
@@ -2304,40 +2305,53 @@ div:has(> table) {
   -webkit-overflow-scrolling: touch !important;
   box-sizing: border-box !important;
   border-radius: 8px !important;
-  scrollbar-width: thin !important;
   padding-bottom: 2px !important;
 }
-div:has(> table)::-webkit-scrollbar {
+div:not(.md-table-scroll):not(.md-table-modal-scroll):has(> table:not(.md-table-el):not(.md-table-modal-el))::-webkit-scrollbar {
   height: 6px !important;
 }
-div:has(> table)::-webkit-scrollbar-track {
+div:not(.md-table-scroll):not(.md-table-modal-scroll):has(> table:not(.md-table-el):not(.md-table-modal-el))::-webkit-scrollbar-track {
   background: transparent !important;
 }
-div:has(> table)::-webkit-scrollbar-thumb {
+div:not(.md-table-scroll):not(.md-table-modal-scroll):has(> table:not(.md-table-el):not(.md-table-modal-el))::-webkit-scrollbar-thumb {
   background: rgba(15, 23, 42, 0.22) !important;
   border-radius: 9999px !important;
 }
-div:has(> table)::-webkit-scrollbar-thumb:hover {
+div:not(.md-table-scroll):not(.md-table-modal-scroll):has(> table:not(.md-table-el):not(.md-table-modal-el))::-webkit-scrollbar-thumb:hover {
   background: rgba(15, 23, 42, 0.40) !important;
 }
-:is(.dark, .theme-dark) div:has(> table)::-webkit-scrollbar-thumb,
-html.agy-native-dark div:has(> table)::-webkit-scrollbar-thumb {
+:is(.dark, .theme-dark) div:not(.md-table-scroll):not(.md-table-modal-scroll):has(> table:not(.md-table-el):not(.md-table-modal-el))::-webkit-scrollbar-thumb,
+html.agy-native-dark div:not(.md-table-scroll):not(.md-table-modal-scroll):has(> table:not(.md-table-el):not(.md-table-modal-el))::-webkit-scrollbar-thumb {
   background: rgba(226, 232, 240, 0.25) !important;
 }
-:is(.dark, .theme-dark) div:has(> table)::-webkit-scrollbar-thumb:hover,
-html.agy-native-dark div:has(> table)::-webkit-scrollbar-thumb:hover {
+:is(.dark, .theme-dark) div:not(.md-table-scroll):not(.md-table-modal-scroll):has(> table:not(.md-table-el):not(.md-table-modal-el))::-webkit-scrollbar-thumb:hover,
+html.agy-native-dark div:not(.md-table-scroll):not(.md-table-modal-scroll):has(> table:not(.md-table-el):not(.md-table-modal-el))::-webkit-scrollbar-thumb:hover {
   background: rgba(226, 232, 240, 0.45) !important;
 }
-table {
+/* 气泡卡片模式下，让原生宽表格收敛在毛玻璃气泡内横向滚动，避免探出圆角卡片边框；
+   模拟原版无框模式（html.agy-chat-native）下完全保留 Antigravity 原生 .md-table-bleed 宽屏破栏延展。 */
+html:not(.agy-chat-native) .md-table-bleed [data-testid="agent-response"] .md-table-host[data-width-mode],
+html:not(.agy-chat-native) .md-table-bleed div[aria-label="Agent response"] .md-table-host[data-width-mode],
+html:not(.agy-chat-native) .md-table-bleed div[aria-label="智能体回复"] .md-table-host[data-width-mode] {
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  margin-inline: 0 !important;
+  transform: none !important;
+}
+/* 透明视觉样式不干预原生 table.md-table-el / table.md-table-modal-el 的宽度与列宽测量（[data-md-table-measuring]） */
+table:not(.md-table-modal-el) {
   background: transparent !important;
   background-color: transparent !important;
   border-collapse: separate !important;
   border-spacing: 0 !important;
   border-radius: 8px !important;
+  border: 1px solid rgba(0, 0, 0, 0.08) !important;
+}
+table:not(.md-table-el):not(.md-table-modal-el) {
   width: max-content !important;
   min-width: 100% !important;
   max-width: none !important;
-  border: 1px solid rgba(0, 0, 0, 0.08) !important;
 }
 table tr:first-child th:first-child,
 table tr:first-child td:first-child {
@@ -2353,28 +2367,28 @@ table tr:last-child td:first-child {
 table tr:last-child td:last-child {
   border-bottom-right-radius: 7px !important;
 }
-table th {
+table:not(.md-table-modal-el) th {
   background-color: rgba(240, 242, 245, 0.5) !important;
   border-color: rgba(0, 0, 0, 0.08) !important;
 }
-table td {
+table:not(.md-table-modal-el) td {
   background-color: rgba(255, 255, 255, 0.2) !important;
   border-color: rgba(0, 0, 0, 0.06) !important;
 }
-table tr:nth-child(even) td {
+table:not(.md-table-modal-el) tr:nth-child(even) td {
   background-color: rgba(255, 255, 255, 0.3) !important;
 }
-:is(.dark, .theme-dark) table,
-html.agy-native-dark table {
+:is(.dark, .theme-dark) table:not(.md-table-modal-el),
+html.agy-native-dark table:not(.md-table-modal-el) {
   border-color: rgba(255, 255, 255, 0.1) !important;
 }
-:is(.dark, .theme-dark) table th,
-html.agy-native-dark table th {
+:is(.dark, .theme-dark) table:not(.md-table-modal-el) th,
+html.agy-native-dark table:not(.md-table-modal-el) th {
   background-color: rgba(255, 255, 255, 0.08) !important;
   border-color: rgba(255, 255, 255, 0.08) !important;
 }
-:is(.dark, .theme-dark) table td,
-html.agy-native-dark table td {
+:is(.dark, .theme-dark) table:not(.md-table-modal-el) td,
+html.agy-native-dark table:not(.md-table-modal-el) td {
   background-color: rgba(255, 255, 255, 0.04) !important;
   border-color: rgba(255, 255, 255, 0.06) !important;
 }
@@ -2442,10 +2456,10 @@ div[role="region"][aria-label*="Queued messages"] {
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35) !important;
 }
 
-/* 消除对话流中代码块的过度重排（自包含渲染边界） */
-.relative.whitespace-pre-wrap,
-[class*="whitespace-pre-wrap"],
-div:has(> pre) {
+/* 消除对话流中代码块的过度重排（自包含渲染边界；严禁命中 [data-markdown-root] 或含原生宽表格 .md-table-host 的容器，避免 contain: paint 裁切宽屏表格破栏） */
+.relative.whitespace-pre-wrap:not([data-markdown-root]):not(:has(.md-table-host)),
+[class*="whitespace-pre-wrap"]:not([data-markdown-root]):not(:has(.md-table-host)),
+div:not([data-markdown-root]):not(:has(.md-table-host)):has(> pre) {
   contain: layout paint !important;
 }
 

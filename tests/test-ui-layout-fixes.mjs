@@ -530,3 +530,43 @@ test('wallpaper.js: enhances existing, multi-paragraph, mutated, and inline-edit
 
   handle.destroy();
 });
+
+test('glass-theme.css: preserves native .md-table-bleed wide tables without contain:paint clipping or width override', () => {
+  const css = readText('client/styles/glass-theme.css');
+
+  // 1. Must not apply contain: layout paint to [data-markdown-root] via generic div:has(> pre)
+  assert.ok(
+    !css.includes('\ndiv:has(> pre) {'),
+    'must not use unconstrained div:has(> pre) which matches [data-markdown-root] and clips .md-table-host bleed'
+  );
+  assert.ok(
+    css.includes('div:not([data-markdown-root]):not(:has(.md-table-host)):has(> pre)'),
+    'contain: layout paint rule must exclude [data-markdown-root] and ancestors of .md-table-host'
+  );
+
+  // 2. Must not override native table.md-table-el width/min-width/max-width (breaks [data-md-table-measuring])
+  assert.ok(
+    !css.includes('\ntable {\n'),
+    'must not force width/min-width/max-width globally on native table.md-table-el'
+  );
+  assert.ok(
+    css.includes('table:not(.md-table-el):not(.md-table-modal-el)'),
+    'max-content fallback must only apply to legacy non-native tables'
+  );
+
+  // 3. Must not override native .md-table-scroll / .md-table-modal-scroll layout or scrollbar
+  assert.ok(
+    !css.includes('\ndiv:has(> table) {'),
+    'must not clobber native .md-table-scroll / .md-table-modal-scroll via generic div:has(> table)'
+  );
+  assert.ok(
+    css.includes('div:not(.md-table-scroll):not(.md-table-modal-scroll):has(> table:not(.md-table-el):not(.md-table-modal-el))'),
+    'table scroll wrapper fallback must exclude native .md-table-scroll and .md-table-modal-scroll'
+  );
+
+  // 4. Bubble card mode contains .md-table-host inside the card, while native frameless mode keeps native bleed
+  assert.ok(
+    css.includes('html:not(.agy-chat-native) .md-table-bleed [data-testid="agent-response"] .md-table-host[data-width-mode]'),
+    'bubble card mode must contain .md-table-host inside the glass card while html.agy-chat-native keeps native bleed'
+  );
+});
